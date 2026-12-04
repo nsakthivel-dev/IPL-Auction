@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Bot, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bot, RotateCcw, Users } from "lucide-react";
+import { getLatestResumableSoloSession, type SoloAuctionSession } from "@/lib/solo-session";
 import { MULTIPLAYER_MODE_BACKGROUND, SOLO_MODE_BACKGROUND } from "@/lib/stadiums";
 
 type AuctionMode = "solo" | "multiplayer";
@@ -13,6 +14,7 @@ const MODE_STORAGE_KEY = "ipl2027_selected_mode";
 export function AuctionModeScreen() {
   const router = useRouter();
   const [selectedMode, setSelectedMode] = useState<AuctionMode>("solo");
+  const [resumableSolo, setResumableSolo] = useState<SoloAuctionSession | null>(null);
 
   // Preload both backgrounds and restore last selected mode
   useEffect(() => {
@@ -20,6 +22,8 @@ export function AuctionModeScreen() {
     soloImg.src = SOLO_MODE_BACKGROUND;
     const mpImg = new Image();
     mpImg.src = MULTIPLAYER_MODE_BACKGROUND;
+
+    setResumableSolo(getLatestResumableSoloSession());
 
     try {
       const saved = window.sessionStorage.getItem(MODE_STORAGE_KEY);
@@ -109,12 +113,19 @@ export function AuctionModeScreen() {
 
         <div className="mt-10 grid gap-6 md:grid-cols-2">
           {/* SOLO AUCTION */}
-          <button
-            type="button"
+          <div
             onMouseEnter={() => handleModeFocus("solo")}
             onFocus={() => handleModeFocus("solo")}
             onClick={() => handleEnterMode("solo")}
-            className={`group flex flex-col justify-between border p-8 text-left backdrop-blur-md transition duration-300 ${
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                handleEnterMode("solo");
+              }
+            }}
+            className={`group flex cursor-pointer flex-col justify-between border p-8 text-left backdrop-blur-md transition duration-300 ${
               selectedMode === "solo"
                 ? "border-amber-400 bg-[#090f1d]/85 shadow-2xl shadow-amber-500/10"
                 : "border-white/[0.12] bg-[#090f1d]/70 hover:border-amber-400/60"
@@ -139,11 +150,26 @@ export function AuctionModeScreen() {
               </p>
             </div>
 
-            <div className="mt-8 flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-amber-400">
-              <span>Enter Solo Auction</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-amber-400">
+                <span>New Solo Auction</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </div>
+
+              {resumableSolo && (
+                <Link
+                  href={`/auction?team=${encodeURIComponent(
+                    resumableSolo.teamId
+                  )}&session=${encodeURIComponent(resumableSolo.sessionId)}&mode=resume`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1.5 border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300 transition hover:bg-emerald-500/25"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Resume ({resumableSolo.teamId} • Lot {Math.min(resumableSolo.currentIndex + 1, resumableSolo.queueIds.length)})
+                </Link>
+              )}
             </div>
-          </button>
+          </div>
 
           {/* MULTIPLAYER AUCTION */}
           <button

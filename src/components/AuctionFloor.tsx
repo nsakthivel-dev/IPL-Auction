@@ -50,6 +50,7 @@ import type {
   PlayerStatistics,
   PurchasedPlayer,
 } from "@/lib/types";
+import type { SoloLotSnapshot } from "@/lib/solo-session";
 import type { InspectablePlayer } from "./PlayerAnalyticsModal";
 
 interface Props {
@@ -63,6 +64,8 @@ interface Props {
   unsoldPool: AuctionPlayer[];
   purchasedPlayers: PurchasedPlayer[];
   round: "initial" | "accelerated";
+  initialLotSnapshot?: SoloLotSnapshot;
+  onLotSnapshotChange?: (snap: SoloLotSnapshot) => void;
   onStartAuction: () => void;
   onPlayerSold: (player: AuctionPlayer, teamId: string, priceCr: number) => void;
   onPlayerUnsold: (player: AuctionPlayer) => void;
@@ -136,6 +139,8 @@ export function AuctionFloor({
   unsoldPool,
   purchasedPlayers,
   round,
+  initialLotSnapshot,
+  onLotSnapshotChange,
   onStartAuction,
   onPlayerSold,
   onPlayerUnsold,
@@ -158,23 +163,45 @@ export function AuctionFloor({
     [auctionQueue, currentIndex]
   );
 
+  const hasMatchingSnapshot =
+    Boolean(
+      auctionStarted &&
+        currentPlayer &&
+        initialLotSnapshot?.lot.player?.id === currentPlayer.id
+    );
+
   const [lot, setLot] = useState<LotMachineState>(() =>
-    createInitialLotState(currentPlayer)
+    hasMatchingSnapshot && initialLotSnapshot
+      ? initialLotSnapshot.lot
+      : createInitialLotState(currentPlayer)
   );
-  const [feed, setFeed] = useState<AuctionFeedItem[]>([]);
-  const [isPaused, setIsPaused] = useState(false);
+  const [feed, setFeed] = useState<AuctionFeedItem[]>(() =>
+    hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.feed : []
+  );
+  const [isPaused, setIsPaused] = useState<boolean>(() =>
+    hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.isPaused : false
+  );
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [paceMode, setPaceMode] = useState<SimulationPace>("realistic");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [auctionCompletedEarly, setAuctionCompletedEarly] = useState(false);
-  const [countdownMs, setCountdownMs] = useState<number>(0);
-  const [phaseDurationMs, setPhaseDurationMs] = useState<number>(0);
+  const [countdownMs, setCountdownMs] = useState<number>(() =>
+    hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.countdownMs : 0
+  );
+  const [phaseDurationMs, setPhaseDurationMs] = useState<number>(() =>
+    hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.phaseDurationMs : 0
+  );
   const [aiNextCheckMs, setAiNextCheckMs] = useState<number>(0);
   const [imgSrc, setImgSrc] = useState<string>(
     currentPlayer?.photoPath || "/assets/players/placeholder.svg"
   );
 
-  const resolvedLotIdRef = useRef<string | null>(null);
+  const resolvedLotIdRef = useRef<string | null>(
+    hasMatchingSnapshot && initialLotSnapshot?.lot.resolved && currentPlayer
+      ? currentPlayer.id
+      : null
+  );
+  const skipFirstResetRef = useRef<boolean>(hasMatchingSnapshot);
 
   const analysesCache = useMemo(() => {
     const map: Record<string, ReturnType<typeof analyzeFranchiseSquad>> = {};
@@ -196,6 +223,10 @@ export function AuctionFloor({
 
   // Reset lot when currentPlayer changes or auction starts
   useEffect(() => {
+    if (skipFirstResetRef.current) {
+      skipFirstResetRef.current = false;
+      return;
+    }
     resolvedLotIdRef.current = null;
     if (!auctionStarted || !currentPlayer) {
       setLot(createInitialLotState(null));
@@ -222,6 +253,18 @@ export function AuctionFloor({
       },
     ]);
   }, [auctionStarted, currentPlayer?.id, currentIndex, round]);
+
+  // Report live lot/timer/feed snapshot to parent session storage
+  useEffect(() => {
+    if (!auctionStarted || !onLotSnapshotChange) return;
+    onLotSnapshotChange({
+      lot,
+      countdownMs,
+      phaseDurationMs,
+      feed: feed.slice(0, 50),
+      isPaused,
+    });
+  }, [auctionStarted, lot, countdownMs, phaseDurationMs, feed, isPaused, onLotSnapshotChange]);
 
   const nextBidCr = currentPlayer
     ? getNextBidAmount(lot.currentBidCr, currentPlayer.reservePriceCr)

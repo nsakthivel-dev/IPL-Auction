@@ -7,6 +7,13 @@ import { Gavel, Users, Trophy, Database, ArrowLeftRight } from "lucide-react";
 import { buildFranchiseRuntimeMap, formatCr } from "@/lib/auction-engine";
 import { buildSetOrderedQueue } from "@/lib/set-manager";
 import {
+  activateNewSoloSession,
+  createNewSoloSessionId,
+  loadSoloSessionById,
+  saveSoloSession,
+  type SoloLotSnapshot,
+} from "@/lib/solo-session";
+import {
   commitAtomicPurchase,
   type TransactionAuditEntry,
 } from "@/lib/squad-rules";
@@ -21,28 +28,26 @@ import { PlayerAnalyticsModal, type InspectablePlayer } from "./PlayerAnalyticsM
 
 type NavTab = "auction" | "pool" | "squad" | "sync";
 
-const AUCTION_STATE_STORAGE_KEY = "ipl_2027_auction_state_v1";
-
-interface PersistedAuctionState {
-  teamId: string;
-  auctionStarted: boolean;
-  round: "initial" | "accelerated";
-  queueIds: string[];
-  currentIndex: number;
-  purchased: Array<{ playerId: string; teamId: string; priceCr: number; round: "initial" | "accelerated" }>;
-  unsoldIds: string[];
-}
-
 interface Props {
   initialData: IplDataset;
   initialTeamId?: string | null;
+  initialSessionId?: string | null;
+  initialMode?: string | null;
 }
 
-export function AuctionApp({ initialData, initialTeamId = null }: Props) {
+export function AuctionApp({
+  initialData,
+  initialTeamId = null,
+  initialSessionId = null,
+  initialMode = null,
+}: Props) {
   const router = useRouter();
   const [dataset, setDataset] = useState<IplDataset>(initialData);
   const [activeTab, setActiveTab] = useState<NavTab>("auction");
   const [selectedTeamId, setSelectedTeamId] = useState<string | null>(initialTeamId);
+  const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createNewSoloSessionId());
+  const [sessionCreatedAt, setSessionCreatedAt] = useState<number>(() => Date.now());
+  const [lotSnapshot, setLotSnapshot] = useState<SoloLotSnapshot | undefined>(undefined);
   const [hydrated, setHydrated] = useState(false);
 
   // Auction runtime state (does NOT start until user clicks START AUCTION)
@@ -58,7 +63,7 @@ export function AuctionApp({ initialData, initialTeamId = null }: Props) {
   const [txAuditLog, setTxAuditLog] = useState<TransactionAuditEntry[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // Restore confirmed franchise & persisted auction state on refresh
+  // Initialize a fresh session for mode=new, or restore an explicit sessionId on refresh/resume
   useEffect(() => {
     let resolved = initialTeamId;
     if (resolved && dataset.franchises.some((f) => f.shortName === resolved)) {
@@ -85,86 +90,135 @@ export function AuctionApp({ initialData, initialTeamId = null }: Props) {
 
     setSelectedTeamId(resolved);
 
-    // Restore persisted auction state if it belongs to the same franchise
-    try {
-      const raw = window.localStorage.getItem(AUCTION_STATE_STORAGE_KEY);
-      if (raw) {
-        const parsed: PersistedAuctionState = JSON.parse(raw);
-        if (parsed && parsed.teamId === resolved && Array.isArray(parsed.queueIds)) {
-          const playerById = new Map(
-            dataset.finalAuctionList.map((p) => [p.id, p])
+    const isExplicitNew = initialMode === "new" || !initialSessionId;
+    const existingSession =
+      !isExplicitNew && initialSessionId
+        ? loadSoloSessionById(initialSessionId)
+        : null;
+
+    if (existingSession && existingSession.teamId === resolved) {
+      const playerById = new Map(
+        dataset.finalAuctionList.map((p) => [p.id, p])
+      );
+      const restoredQueue = existingSession.queueIds
+        .map((id) => playerById.get(id))
+        .filter((p): p is AuctionPlayer => Boolean(p));
+
+      if (restoredQueue.length > 0) {
+        setSessionId(existingSession.sessionId);
+        setSessionCreatedAt(existingSession.createdAt);
+        setAuctionQueue(restoredQueue);
+        setAuctionStarted(Boolean(existingSession.auctionStarted));
+        setRound(existingSession.round === "accelerated" ? "accelerated" : "initial");
+        setCurrentIndex(
+          Math.min(Math.max(0, existingSession.currentIndex || 0), restoredQueue.length)
+        );
+
+        let runningPurchased: PurchasedPlayer[] = [];
+        for (const item of existingSession.purchased || []) {
+          const pl = playerById.get(item.playerId);
+          if (!pl) continue;
+          const res = commitAtomicPurchase(
+            dataset.franchises,
+            dataset.retainedPlayers,
+            runningPurchased,
+            pl,
+            item.teamId,
+            item.priceCr,
+            item.round || "initial"
           );
-          const restoredQueue = parsed.queueIds
-            .map((id) => playerById.get(id))
-            .filter((p): p is AuctionPlayer => Boolean(p));
-
-          if (restoredQueue.length > 0) {
-            setAuctionQueue(restoredQueue);
-            setAuctionStarted(Boolean(parsed.auctionStarted));
-            setRound(parsed.round === "accelerated" ? "accelerated" : "initial");
-            setCurrentIndex(
-              Math.min(Math.max(0, parsed.currentIndex || 0), restoredQueue.length)
-            );
-
-            // Reconstruct purchasedPlayers atomically
-            let runningPurchased: PurchasedPlayer[] = [];
-            for (const item of parsed.purchased || []) {
-              const pl = playerById.get(item.playerId);
-              if (!pl) continue;
-              const res = commitAtomicPurchase(
-                dataset.franchises,
-                dataset.retainedPlayers,
-                runningPurchased,
-                pl,
-                item.teamId,
-                item.priceCr,
-                item.round || "initial"
-              );
-              if (res.ok) {
-                runningPurchased = res.purchasedPlayers;
-              }
-            }
-            setPurchasedPlayers(runningPurchased);
-
-            const restoredUnsold = (parsed.unsoldIds || [])
-              .map((id) => playerById.get(id))
-              .filter((p): p is AuctionPlayer => Boolean(p))
-              .map((p) => ({ ...p, status: "unsold" as const }));
-            setUnsoldPool(restoredUnsold);
+          if (res.ok) {
+            runningPurchased = res.purchasedPlayers;
           }
         }
+        setPurchasedPlayers(runningPurchased);
+
+        const restoredUnsold = (existingSession.unsoldIds || [])
+          .map((id) => playerById.get(id))
+          .filter((p): p is AuctionPlayer => Boolean(p))
+          .map((p) => ({ ...p, status: "unsold" as const }));
+        setUnsoldPool(restoredUnsold);
+        setLotSnapshot(existingSession.lotSnapshot);
+
+        if (initialMode === "resume" && typeof window !== "undefined") {
+          window.history.replaceState(
+            null,
+            "",
+            `/auction?team=${encodeURIComponent(resolved)}&session=${encodeURIComponent(
+              existingSession.sessionId
+            )}`
+          );
+        }
+        setHydrated(true);
+        return;
       }
-    } catch {
-      // Ignore corrupt storage
+    }
+
+    // Fresh Solo Auction session: never reuse previous auction state
+    const freshSessionId =
+      initialMode === "new" && initialSessionId
+        ? initialSessionId
+        : createNewSoloSessionId();
+    const freshQueue = buildSetOrderedQueue(dataset.finalAuctionList);
+    activateNewSoloSession(freshSessionId);
+    setSessionId(freshSessionId);
+    setSessionCreatedAt(Date.now());
+    setAuctionStarted(false);
+    setRound("initial");
+    setAuctionQueue(freshQueue);
+    setCurrentIndex(0);
+    setPurchasedPlayers([]);
+    setUnsoldPool([]);
+    setLotSnapshot(undefined);
+    setValidationError(null);
+    setTxAuditLog([]);
+
+    if (typeof window !== "undefined") {
+      window.history.replaceState(
+        null,
+        "",
+        `/auction?team=${encodeURIComponent(resolved)}&session=${encodeURIComponent(
+          freshSessionId
+        )}`
+      );
     }
 
     setHydrated(true);
-  }, [initialTeamId, dataset.franchises, dataset.retainedPlayers, dataset.finalAuctionList, router]);
+  }, [
+    initialTeamId,
+    initialSessionId,
+    initialMode,
+    dataset.franchises,
+    dataset.retainedPlayers,
+    dataset.finalAuctionList,
+    router,
+  ]);
 
-  // Persist authoritative auction state to localStorage on every state change
+  // Persist authoritative session-scoped auction state on every state change
   useEffect(() => {
-    if (!hydrated || !selectedTeamId) return;
-    try {
-      const payload: PersistedAuctionState = {
-        teamId: selectedTeamId,
-        auctionStarted,
-        round,
-        queueIds: auctionQueue.map((p) => p.id),
-        currentIndex,
-        purchased: purchasedPlayers.map((p) => ({
-          playerId: p.id,
-          teamId: p.soldToTeam,
-          priceCr: p.soldPriceCr,
-          round: p.round,
-        })),
-        unsoldIds: unsoldPool.map((p) => p.id),
-      };
-      window.localStorage.setItem(AUCTION_STATE_STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors
-    }
+    if (!hydrated || !selectedTeamId || !sessionId) return;
+    saveSoloSession({
+      sessionId,
+      teamId: selectedTeamId,
+      createdAt: sessionCreatedAt,
+      updatedAt: Date.now(),
+      auctionStarted,
+      round,
+      queueIds: auctionQueue.map((p) => p.id),
+      currentIndex,
+      purchased: purchasedPlayers.map((p) => ({
+        playerId: p.id,
+        teamId: p.soldToTeam,
+        priceCr: p.soldPriceCr,
+        round: p.round,
+      })),
+      unsoldIds: unsoldPool.map((p) => p.id),
+      lotSnapshot,
+    });
   }, [
     hydrated,
+    sessionId,
+    sessionCreatedAt,
     selectedTeamId,
     auctionStarted,
     round,
@@ -172,6 +226,7 @@ export function AuctionApp({ initialData, initialTeamId = null }: Props) {
     currentIndex,
     purchasedPlayers,
     unsoldPool,
+    lotSnapshot,
   ]);
 
   const runtimeMap = useMemo(
@@ -286,19 +341,29 @@ export function AuctionApp({ initialData, initialTeamId = null }: Props) {
   }, [unsoldPool]);
 
   const handleResetAuction = useCallback(() => {
+    const nextSessionId = createNewSoloSessionId();
+    activateNewSoloSession(nextSessionId);
+    setSessionId(nextSessionId);
+    setSessionCreatedAt(Date.now());
     setAuctionStarted(false);
     setRound("initial");
     setAuctionQueue(buildSetOrderedQueue(dataset.finalAuctionList));
     setCurrentIndex(0);
     setPurchasedPlayers([]);
     setUnsoldPool([]);
+    setLotSnapshot(undefined);
     setValidationError(null);
-    try {
-      window.localStorage.removeItem(AUCTION_STATE_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
+    setTxAuditLog([]);
+    if (typeof window !== "undefined" && selectedTeamId) {
+      window.history.replaceState(
+        null,
+        "",
+        `/auction?team=${encodeURIComponent(selectedTeamId)}&session=${encodeURIComponent(
+          nextSessionId
+        )}`
+      );
     }
-  }, [dataset.finalAuctionList]);
+  }, [dataset.finalAuctionList, selectedTeamId]);
 
   const handleSyncComplete = useCallback(async () => {
     const res = await fetch("/api/data");
@@ -493,6 +558,7 @@ export function AuctionApp({ initialData, initialTeamId = null }: Props) {
         )}
         {activeTab === "auction" && (
           <AuctionFloor
+            key={sessionId}
             userTeamId={selectedTeamId}
             runtimeMap={runtimeMap}
             statsMap={dataset.playerStatistics}
@@ -503,6 +569,8 @@ export function AuctionApp({ initialData, initialTeamId = null }: Props) {
             unsoldPool={unsoldPool}
             purchasedPlayers={purchasedPlayers}
             round={round}
+            initialLotSnapshot={lotSnapshot}
+            onLotSnapshotChange={setLotSnapshot}
             onStartAuction={handleStartAuction}
             onPlayerSold={handlePlayerSold}
             onPlayerUnsold={handlePlayerUnsold}

@@ -25,6 +25,13 @@ import {
   getActiveSetProgress,
   getSetCatalog,
 } from "../src/lib/set-manager";
+import {
+  activateNewSoloSession,
+  createNewSoloSessionId,
+  getLatestResumableSoloSession,
+  loadSoloSessionById,
+  saveSoloSession,
+} from "../src/lib/solo-session";
 import type { AuctionPlayer, Franchise, PurchasedPlayer, RetainedPlayer } from "../src/lib/types";
 
 const dataDir = path.join(process.cwd(), "data");
@@ -209,3 +216,73 @@ assert.ok(unsoldCount > 0, `Expected some unsold players, got ${unsoldCount}`);
 console.log(
   `ALL ACCEPTANCE TESTS PASSED! (Sold: ${divPurchased.length} [Base: ${basePriceSales}, Competitive: ${competitiveSales}], Unsold: ${unsoldCount})`
 );
+
+// 19. Solo Session Persistence: New Solo Session never loads previous solo state & preserves Multiplayer keys
+const mockStore = new Map<string, string>();
+(globalThis as unknown as { window: unknown }).window = {
+  localStorage: {
+    get length() {
+      return mockStore.size;
+    },
+    key(i: number) {
+      return Array.from(mockStore.keys())[i] ?? null;
+    },
+    getItem(k: string) {
+      return mockStore.get(k) ?? null;
+    },
+    setItem(k: string, v: string) {
+      mockStore.set(k, v);
+    },
+    removeItem(k: string) {
+      mockStore.delete(k);
+    },
+  },
+};
+
+mockStore.set("ipl_2027_mp_session_room1", JSON.stringify({ roomId: "room1" }));
+mockStore.set("ipl_2027_auction_state_v1", JSON.stringify({ teamId: "CSK", currentIndex: 12 }));
+
+const s1 = createNewSoloSessionId();
+const s2 = createNewSoloSessionId();
+assert.notEqual(s1, s2, "Session IDs must be unique");
+
+activateNewSoloSession(s1);
+assert.equal(mockStore.has("ipl_2027_auction_state_v1"), false, "Legacy global solo key cleared");
+assert.equal(mockStore.has("ipl_2027_mp_session_room1"), true, "Multiplayer session key preserved");
+
+saveSoloSession({
+  sessionId: s1,
+  teamId: "CSK",
+  createdAt: 1000,
+  updatedAt: 2000,
+  auctionStarted: true,
+  round: "initial",
+  queueIds: orderedQueue.map((p) => p.id),
+  currentIndex: 5,
+  purchased: [{ playerId: orderedQueue[0].id, teamId: "CSK", priceCr: 2.0, round: "initial" }],
+  unsoldIds: [],
+});
+assert.equal(getLatestResumableSoloSession()?.sessionId, s1, "Resumable solo session found");
+assert.equal(loadSoloSessionById(s1)?.currentIndex, 5);
+
+// Starting a new Solo Auction activates s2 and clears s1
+activateNewSoloSession(s2);
+assert.equal(loadSoloSessionById(s1), null, "Previous solo session cleared on New Solo Auction");
+assert.equal(getLatestResumableSoloSession(), null, "New unstarted session is not resumable yet");
+assert.equal(mockStore.has("ipl_2027_mp_session_room1"), true, "Multiplayer session still untouched");
+
+// Stale s1 save cannot overwrite active s2
+saveSoloSession({
+  sessionId: s1,
+  teamId: "CSK",
+  createdAt: 1000,
+  updatedAt: 3000,
+  auctionStarted: true,
+  round: "initial",
+  queueIds: orderedQueue.map((p) => p.id),
+  currentIndex: 99,
+  purchased: [],
+  unsoldIds: [],
+});
+assert.equal(loadSoloSessionById(s1), null, "Stale session write blocked when newer session is active");
+console.log("ALL SOLO SESSION ISOLATION TESTS PASSED!");

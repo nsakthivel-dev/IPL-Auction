@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Gavel, MapPin } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
+import { activateNewSoloSession, createNewSoloSessionId } from "@/lib/solo-session";
 import { CONFIRMED_TEAM_STORAGE_KEY, FRANCHISE_STADIUMS } from "@/lib/stadiums";
 import type { Franchise } from "@/lib/types";
 
@@ -17,12 +18,18 @@ export function FranchiseConfirmationScreen({ franchise }: Props) {
   const stadium = FRANCHISE_STADIUMS[franchise.shortName];
 
   const handleConfirm = () => {
+    const newSessionId = createNewSoloSessionId();
     try {
       window.localStorage.setItem(CONFIRMED_TEAM_STORAGE_KEY, franchise.shortName);
     } catch {
       // Ignore storage errors
     }
-    router.push(`/auction?team=${encodeURIComponent(franchise.shortName)}`);
+    activateNewSoloSession(newSessionId);
+    router.push(
+      `/auction?team=${encodeURIComponent(franchise.shortName)}&session=${encodeURIComponent(
+        newSessionId
+      )}&mode=new`
+    );
   };
 
   return (
