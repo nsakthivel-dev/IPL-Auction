@@ -1,0 +1,556 @@
+"use client";
+
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Gavel, Users, Trophy, Database, ArrowLeftRight } from "lucide-react";
+import { buildFranchiseRuntimeMap, formatCr } from "@/lib/auction-engine";
+import { buildSetOrderedQueue } from "@/lib/set-manager";
+import {
+  commitAtomicPurchase,
+  type TransactionAuditEntry,
+} from "@/lib/squad-rules";
+import { CONFIRMED_TEAM_STORAGE_KEY } from "@/lib/stadiums";
+import type { IplDataset } from "@/lib/data-loader";
+import type { AuctionPlayer, PurchasedPlayer } from "@/lib/types";
+import { AuctionFloor } from "./AuctionFloor";
+import { PlayerPoolView } from "./PlayerPoolView";
+import { SquadManagementView } from "./SquadManagementView";
+import { AdminSyncView } from "./AdminSyncView";
+import { PlayerAnalyticsModal, type InspectablePlayer } from "./PlayerAnalyticsModal";
+
+type NavTab = "auction" | "pool" | "squad" | "sync";
+
+const AUCTION_STATE_STORAGE_KEY = "ipl_2027_auction_state_v1";
+
+interface PersistedAuctionState {
+  teamId: string;
+  auctionStarted: boolean;
+  round: "initial" | "accelerated";
+  queueIds: string[];
+  currentIndex: number;
+  purchased: Array<{ playerId: string; teamId: string; priceCr: number; round: "initial" | "accelerated" }>;
+  unsoldIds: string[];
+}
+
+interface Props {
+  initialData: IplDataset;
+  initialTeamId?: string | null;
+}
+
+export function AuctionApp({ initialData, initialTeamId = null }: Props) {
+  const router = useRouter();
+  const [dataset, setDataset] = useState<IplDataset>(initialData);
+  const [activeTab, setActiveTab] = useState<NavTab>("auction");
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(initialTeamId);
+  const [hydrated, setHydrated] = useState(false);
+
+  // Auction runtime state (does NOT start until user clicks START AUCTION)
+  const [auctionStarted, setAuctionStarted] = useState<boolean>(false);
+  const [auctionQueue, setAuctionQueue] = useState<AuctionPlayer[]>(() =>
+    buildSetOrderedQueue(initialData.finalAuctionList)
+  );
+  const [currentIndex, setCurrentIndex] = useState<number>(0);
+  const [purchasedPlayers, setPurchasedPlayers] = useState<PurchasedPlayer[]>([]);
+  const [unsoldPool, setUnsoldPool] = useState<AuctionPlayer[]>([]);
+  const [round, setRound] = useState<"initial" | "accelerated">("initial");
+  const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayer | null>(null);
+  const [txAuditLog, setTxAuditLog] = useState<TransactionAuditEntry[]>([]);
+  const [validationError, setValidationError] = useState<string | null>(null);
+
+  // Restore confirmed franchise & persisted auction state on refresh
+  useEffect(() => {
+    let resolved = initialTeamId;
+    if (resolved && dataset.franchises.some((f) => f.shortName === resolved)) {
+      try {
+        window.localStorage.setItem(CONFIRMED_TEAM_STORAGE_KEY, resolved);
+      } catch {
+        // Ignore storage errors
+      }
+    } else {
+      try {
+        const saved = window.localStorage.getItem(CONFIRMED_TEAM_STORAGE_KEY);
+        if (saved && dataset.franchises.some((f) => f.shortName === saved)) {
+          resolved = saved;
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    if (!resolved) {
+      router.replace("/select-franchise");
+      return;
+    }
+
+    setSelectedTeamId(resolved);
+
+    // Restore persisted auction state if it belongs to the same franchise
+    try {
+      const raw = window.localStorage.getItem(AUCTION_STATE_STORAGE_KEY);
+      if (raw) {
+        const parsed: PersistedAuctionState = JSON.parse(raw);
+        if (parsed && parsed.teamId === resolved && Array.isArray(parsed.queueIds)) {
+          const playerById = new Map(
+            dataset.finalAuctionList.map((p) => [p.id, p])
+          );
+          const restoredQueue = parsed.queueIds
+            .map((id) => playerById.get(id))
+            .filter((p): p is AuctionPlayer => Boolean(p));
+
+          if (restoredQueue.length > 0) {
+            setAuctionQueue(restoredQueue);
+            setAuctionStarted(Boolean(parsed.auctionStarted));
+            setRound(parsed.round === "accelerated" ? "accelerated" : "initial");
+            setCurrentIndex(
+              Math.min(Math.max(0, parsed.currentIndex || 0), restoredQueue.length)
+            );
+
+            // Reconstruct purchasedPlayers atomically
+            let runningPurchased: PurchasedPlayer[] = [];
+            for (const item of parsed.purchased || []) {
+              const pl = playerById.get(item.playerId);
+              if (!pl) continue;
+              const res = commitAtomicPurchase(
+                dataset.franchises,
+                dataset.retainedPlayers,
+                runningPurchased,
+                pl,
+                item.teamId,
+                item.priceCr,
+                item.round || "initial"
+              );
+              if (res.ok) {
+                runningPurchased = res.purchasedPlayers;
+              }
+            }
+            setPurchasedPlayers(runningPurchased);
+
+            const restoredUnsold = (parsed.unsoldIds || [])
+              .map((id) => playerById.get(id))
+              .filter((p): p is AuctionPlayer => Boolean(p))
+              .map((p) => ({ ...p, status: "unsold" as const }));
+            setUnsoldPool(restoredUnsold);
+          }
+        }
+      }
+    } catch {
+      // Ignore corrupt storage
+    }
+
+    setHydrated(true);
+  }, [initialTeamId, dataset.franchises, dataset.retainedPlayers, dataset.finalAuctionList, router]);
+
+  // Persist authoritative auction state to localStorage on every state change
+  useEffect(() => {
+    if (!hydrated || !selectedTeamId) return;
+    try {
+      const payload: PersistedAuctionState = {
+        teamId: selectedTeamId,
+        auctionStarted,
+        round,
+        queueIds: auctionQueue.map((p) => p.id),
+        currentIndex,
+        purchased: purchasedPlayers.map((p) => ({
+          playerId: p.id,
+          teamId: p.soldToTeam,
+          priceCr: p.soldPriceCr,
+          round: p.round,
+        })),
+        unsoldIds: unsoldPool.map((p) => p.id),
+      };
+      window.localStorage.setItem(AUCTION_STATE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [
+    hydrated,
+    selectedTeamId,
+    auctionStarted,
+    round,
+    auctionQueue,
+    currentIndex,
+    purchasedPlayers,
+    unsoldPool,
+  ]);
+
+  const runtimeMap = useMemo(
+    () =>
+      buildFranchiseRuntimeMap(
+        dataset.franchises,
+        dataset.retainedPlayers,
+        purchasedPlayers
+      ),
+    [dataset.franchises, dataset.retainedPlayers, purchasedPlayers]
+  );
+
+  const activeUserState = selectedTeamId ? runtimeMap[selectedTeamId] : null;
+
+  const handleStartAuction = useCallback(() => {
+    setAuctionQueue(buildSetOrderedQueue(dataset.finalAuctionList));
+    setCurrentIndex(0);
+    setPurchasedPlayers([]);
+    setUnsoldPool([]);
+    setRound("initial");
+    setValidationError(null);
+    setAuctionStarted(true);
+  }, [dataset.finalAuctionList]);
+
+  const handlePlayerSold = useCallback(
+    (player: AuctionPlayer, teamId: string, priceCr: number) => {
+      setPurchasedPlayers((prev) => {
+        const res = commitAtomicPurchase(
+          dataset.franchises,
+          dataset.retainedPlayers,
+          prev,
+          player,
+          teamId,
+          priceCr,
+          round
+        );
+        setTxAuditLog((log) => [res.auditEntry, ...log]);
+        if (!res.ok) {
+          setValidationError(
+            `Transaction rejected for ${teamId} (${player.name}): ${res.reason}`
+          );
+          return prev;
+        }
+        setValidationError(null);
+        return res.purchasedPlayers;
+      });
+    },
+    [dataset.franchises, dataset.retainedPlayers, round]
+  );
+
+  const handlePlayerUnsold = useCallback((player: AuctionPlayer) => {
+    setValidationError(null);
+    setUnsoldPool((prev) =>
+      prev.some((p) => p.id === player.id)
+        ? prev
+        : [...prev, { ...player, status: "unsold" }]
+    );
+  }, []);
+
+  const handleAdvanceLot = useCallback(() => {
+    setCurrentIndex((i) => i + 1);
+  }, []);
+
+  const handleBatchResolve = useCallback(
+    (
+      sold: Array<{ player: AuctionPlayer; teamId: string; priceCr: number }>,
+      unsold: AuctionPlayer[]
+    ) => {
+      if (sold.length > 0) {
+        setPurchasedPlayers((prev) => {
+          let running = prev;
+          const entries: TransactionAuditEntry[] = [];
+          for (const s of sold) {
+            const res = commitAtomicPurchase(
+              dataset.franchises,
+              dataset.retainedPlayers,
+              running,
+              s.player,
+              s.teamId,
+              s.priceCr,
+              round
+            );
+            entries.push(res.auditEntry);
+            if (res.ok) {
+              running = res.purchasedPlayers;
+            }
+          }
+          setTxAuditLog((log) => [...entries.reverse(), ...log]);
+          return running;
+        });
+      }
+      if (unsold.length > 0) {
+        setUnsoldPool((prev) => {
+          const existingIds = new Set(prev.map((p) => p.id));
+          const additions = unsold
+            .filter((u) => !existingIds.has(u.id))
+            .map((u) => ({ ...u, status: "unsold" as const }));
+          return [...prev, ...additions];
+        });
+      }
+      setCurrentIndex((i) => i + sold.length + unsold.length);
+    },
+    [dataset.franchises, dataset.retainedPlayers, round]
+  );
+
+  const handleStartAcceleratedRound = useCallback(() => {
+    if (unsoldPool.length === 0) return;
+    setRound("accelerated");
+    setAuctionQueue(buildSetOrderedQueue(unsoldPool));
+    setUnsoldPool([]);
+    setCurrentIndex(0);
+  }, [unsoldPool]);
+
+  const handleResetAuction = useCallback(() => {
+    setAuctionStarted(false);
+    setRound("initial");
+    setAuctionQueue(buildSetOrderedQueue(dataset.finalAuctionList));
+    setCurrentIndex(0);
+    setPurchasedPlayers([]);
+    setUnsoldPool([]);
+    setValidationError(null);
+    try {
+      window.localStorage.removeItem(AUCTION_STATE_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [dataset.finalAuctionList]);
+
+  const handleSyncComplete = useCallback(async () => {
+    const res = await fetch("/api/data");
+    if (res.ok) {
+      const fresh: IplDataset = await res.json();
+      setDataset(fresh);
+      setAuctionStarted(false);
+      setAuctionQueue(buildSetOrderedQueue(fresh.finalAuctionList));
+      setCurrentIndex(0);
+      setPurchasedPlayers([]);
+      setUnsoldPool([]);
+      setRound("initial");
+    }
+  }, []);
+
+  const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+    { id: "auction", label: "Auction Floor", icon: <Gavel className="h-4 w-4" /> },
+    { id: "pool", label: "Player Pool", icon: <Users className="h-4 w-4" /> },
+    { id: "squad", label: "Squad & XI", icon: <Trophy className="h-4 w-4" /> },
+    { id: "sync", label: "Data Sync", icon: <Database className="h-4 w-4" /> },
+  ];
+
+  if (!hydrated || !selectedTeamId || !activeUserState) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#060a14] text-sm text-slate-400">
+        Initializing IPL 2027 Auction Room...
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#060a14] text-slate-100">
+      {/* Top Navbar */}
+      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#070c18]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
+          <Link href="/" className="flex items-center gap-3">
+            <img
+              src="/assets/logo.png"
+              alt="TATA IPL 2027"
+              className="h-10 w-10 object-contain"
+            />
+            <div>
+              <div className="text-sm font-extrabold tracking-tight text-white">
+                TATA IPL 2027 AUCTION
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {dataset.auctionRegister.venue} • {dataset.auctionRegister.auctionDate} • ₹
+                {dataset.auctionRegister.totalPursePerTeamCr} Cr Cap
+              </div>
+            </div>
+          </Link>
+
+          {/* Navigation Tabs */}
+          <nav className="flex flex-wrap items-center gap-1.5">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setActiveTab(item.id)}
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  activeTab === item.id
+                    ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                    : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
+                }`}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          {/* Active User Franchise Pill + Change Team */}
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-1.5">
+              {activeUserState.franchise.logoPath && (
+                <img
+                  src={activeUserState.franchise.logoPath}
+                  alt={activeUserState.franchise.shortName}
+                  className="h-7 w-7 object-contain"
+                />
+              )}
+              <div className="text-xs">
+                <div className="font-bold text-white">
+                  {activeUserState.franchise.shortName}{" "}
+                  <span className="text-amber-400">
+                    {formatCr(activeUserState.purseRemainingCr)}
+                  </span>
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {activeUserState.totalPlayers}/25 • {activeUserState.overseasSlots} OS open
+                </div>
+              </div>
+            </div>
+
+            <Link
+              href={`/select-franchise?team=${encodeURIComponent(selectedTeamId)}`}
+              title="Change Franchise"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 text-[11px] font-semibold text-slate-300 hover:border-slate-700 hover:text-white"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Change</span>
+            </Link>
+          </div>
+        </div>
+      </header>
+
+      {/* Horizontal Live Sold Players Ticker */}
+      <div className="border-b border-white/[0.08] bg-[#04070f]">
+        <div className="mx-auto flex max-w-[1440px] items-center overflow-hidden px-4 sm:px-6">
+          <div className="flex shrink-0 items-center gap-2 border-r border-white/[0.08] py-2 pr-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                purchasedPlayers.length > 0
+                  ? "bg-emerald-400 animate-pulse"
+                  : "bg-slate-600"
+              }`}
+            />
+            <span>Live Sold</span>
+          </div>
+
+          {purchasedPlayers.length === 0 ? (
+            <div className="truncate py-2 pl-4 text-xs text-slate-500">
+              Auction yet to begin — confirmed player sales will stream here live.
+            </div>
+          ) : (
+            <div className="auction-ticker-wrap relative flex-1 overflow-hidden py-2">
+              <div
+                className="auction-ticker-track flex items-center whitespace-nowrap"
+                style={{
+                  animationDuration: `${Math.max(45, Math.min(30, purchasedPlayers.length) * 6)}s`,
+                }}
+              >
+                {[0, 1].map((dup) => (
+                  <div key={dup} className="flex items-center">
+                    {purchasedPlayers.slice(0, 30).map((p) => {
+                      const logo = runtimeMap[p.soldToTeam]?.franchise.logoPath;
+                      return (
+                        <React.Fragment key={`${dup}-${p.id}`}>
+                          <button
+                            onClick={() =>
+                              setInspectedPlayer({ kind: "auction", data: p })
+                            }
+                            className="inline-flex items-center gap-2 px-4 text-xs transition hover:text-amber-300"
+                          >
+                            <span className="font-bold text-emerald-400">
+                              SOLD:
+                            </span>
+                            <span className="font-semibold text-white">
+                              {p.name}
+                            </span>
+                            <span className="text-[11px] text-slate-400">
+                              ({p.role})
+                            </span>
+                            <span className="text-slate-600">→</span>
+                            {logo && (
+                              <img
+                                src={logo}
+                                alt={p.soldToTeam}
+                                className="h-4 w-4 object-contain"
+                              />
+                            )}
+                            <span className="font-bold text-slate-200">
+                              {p.soldToTeam}
+                            </span>
+                            <span className="font-extrabold tabular-nums text-amber-400">
+                              {formatCr(p.soldPriceCr)}
+                            </span>
+                          </button>
+                          <span className="text-white/15">|</span>
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+        {validationError && (
+          <div className="mb-4 flex items-center justify-between border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs font-semibold text-rose-200">
+            <span>{validationError}</span>
+            <button
+              onClick={() => setValidationError(null)}
+              className="ml-4 text-rose-300 hover:text-white"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {activeTab === "auction" && (
+          <AuctionFloor
+            userTeamId={selectedTeamId}
+            runtimeMap={runtimeMap}
+            statsMap={dataset.playerStatistics}
+            auctionStarted={auctionStarted}
+            totalRegisteredPlayers={dataset.finalAuctionList.length}
+            auctionQueue={auctionQueue}
+            currentIndex={currentIndex}
+            unsoldPool={unsoldPool}
+            purchasedPlayers={purchasedPlayers}
+            round={round}
+            onStartAuction={handleStartAuction}
+            onPlayerSold={handlePlayerSold}
+            onPlayerUnsold={handlePlayerUnsold}
+            onAdvanceLot={handleAdvanceLot}
+            onBatchResolve={handleBatchResolve}
+            onStartAcceleratedRound={handleStartAcceleratedRound}
+            onResetAuction={handleResetAuction}
+            onInspectPlayer={setInspectedPlayer}
+          />
+        )}
+
+        {activeTab === "pool" && (
+          <PlayerPoolView
+            auctionList={dataset.finalAuctionList}
+            retainedPlayers={dataset.retainedPlayers}
+            releasedPlayers={dataset.releasedPlayers}
+            tradedPlayers={dataset.tradedPlayers}
+            onInspectPlayer={setInspectedPlayer}
+          />
+        )}
+
+        {activeTab === "squad" && (
+          <SquadManagementView
+            runtimeMap={runtimeMap}
+            statsMap={dataset.playerStatistics}
+            initialTeamId={selectedTeamId}
+          />
+        )}
+
+        {activeTab === "sync" && (
+          <AdminSyncView
+            syncState={dataset.syncState}
+            validationReport={dataset.validationReport}
+            manifestCount={dataset.assetManifest.length}
+            onSyncComplete={handleSyncComplete}
+          />
+        )}
+      </main>
+
+      <PlayerAnalyticsModal
+        player={inspectedPlayer}
+        stats={
+          inspectedPlayer
+            ? dataset.playerStatistics[inspectedPlayer.data.id]
+            : undefined
+        }
+        onClose={() => setInspectedPlayer(null)}
+      />
+    </div>
+  );
+}

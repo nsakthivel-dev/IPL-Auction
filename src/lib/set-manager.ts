@@ -1,0 +1,142 @@
+import type { AuctionPlayer } from "./types";
+
+export interface AuctionSetInfo {
+  setNo: number;
+  setCode: string;
+  totalPlayers: number;
+  playerIds: string[];
+}
+
+export interface ActiveSetProgress {
+  setNo: number;
+  setCode: string;
+  setIndex: number;
+  totalSets: number;
+  indexInSet: number;
+  totalInSet: number;
+  isLastInSet: boolean;
+  nextSetNo: number | null;
+  nextSetCode: string | null;
+}
+
+/**
+ * Fisher-Yates shuffle in-place on a shallow copy.
+ */
+function shuffleWithinSet<T>(items: T[], rng: () => number = Math.random): T[] {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Groups registered players by their official setNo (preserving set order from the PDF),
+ * shuffles players randomly WITHIN each set, and flattens without ever mixing across sets
+ * or introducing duplicates.
+ */
+export function buildSetOrderedQueue(
+  players: AuctionPlayer[],
+  rng: () => number = Math.random
+): AuctionPlayer[] {
+  const seenIds = new Set<string>();
+  const bySet = new Map<number, AuctionPlayer[]>();
+
+  for (const player of players) {
+    if (!player?.id || seenIds.has(player.id)) continue;
+    seenIds.add(player.id);
+    const list = bySet.get(player.setNo) ?? [];
+    list.push(player);
+    bySet.set(player.setNo, list);
+  }
+
+  const sortedSetNos = Array.from(bySet.keys()).sort((a, b) => a - b);
+  const queue: AuctionPlayer[] = [];
+
+  for (const setNo of sortedSetNos) {
+    const group = bySet.get(setNo) ?? [];
+    const shuffled = shuffleWithinSet(group, rng);
+    queue.push(...shuffled);
+  }
+
+  return queue;
+}
+
+/**
+ * Returns the ordered list of all official auction sets and their player counts.
+ */
+export function getSetCatalog(players: AuctionPlayer[]): AuctionSetInfo[] {
+  const bySet = new Map<number, { setCode: string; playerIds: string[] }>();
+  const seenIds = new Set<string>();
+
+  for (const p of players) {
+    if (!p?.id || seenIds.has(p.id)) continue;
+    seenIds.add(p.id);
+    const existing = bySet.get(p.setNo);
+    if (existing) {
+      existing.playerIds.push(p.id);
+    } else {
+      bySet.set(p.setNo, { setCode: p.setCode, playerIds: [p.id] });
+    }
+  }
+
+  return Array.from(bySet.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([setNo, info]) => ({
+      setNo,
+      setCode: info.setCode,
+      totalPlayers: info.playerIds.length,
+      playerIds: info.playerIds,
+    }));
+}
+
+/**
+ * Computes progress within the currently active set for a given queue & index.
+ */
+export function getActiveSetProgress(
+  queue: AuctionPlayer[],
+  currentIndex: number
+): ActiveSetProgress | null {
+  if (queue.length === 0) return null;
+  const clampedIdx = Math.min(Math.max(0, currentIndex), queue.length - 1);
+  const current = queue[clampedIdx];
+  if (!current) return null;
+
+  const uniqueSets: Array<{ setNo: number; setCode: string }> = [];
+  const seenSets = new Set<number>();
+  for (const p of queue) {
+    if (!seenSets.has(p.setNo)) {
+      seenSets.add(p.setNo);
+      uniqueSets.push({ setNo: p.setNo, setCode: p.setCode });
+    }
+  }
+
+  const setIndex = uniqueSets.findIndex((s) => s.setNo === current.setNo);
+  const setPlayers = queue.filter((p) => p.setNo === current.setNo);
+  const indexInSet = queue
+    .slice(0, clampedIdx + 1)
+    .filter((p) => p.setNo === current.setNo).length;
+
+  const isLastInSet =
+    clampedIdx < queue.length - 1
+      ? queue[clampedIdx + 1].setNo !== current.setNo
+      : true;
+
+  const nextSet =
+    setIndex >= 0 && setIndex + 1 < uniqueSets.length
+      ? uniqueSets[setIndex + 1]
+      : null;
+
+  return {
+    setNo: current.setNo,
+    setCode: current.setCode,
+    setIndex: Math.max(0, setIndex),
+    totalSets: uniqueSets.length,
+    indexInSet,
+    totalInSet: setPlayers.length,
+    isLastInSet,
+    nextSetNo: nextSet?.setNo ?? null,
+    nextSetCode: nextSet?.setCode ?? null,
+  };
+}

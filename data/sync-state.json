@@ -1,0 +1,46 @@
+{
+  "lastSyncAt": "2026-12-03T17:22:46.683738+00:00",
+  "status": "valid",
+  "primarySource": "https://www.iplt20.com/",
+  "sourceDocuments": {
+    "retained": "https://www.iplt20.com/cms/files/jot2qw8s50z1/1YiPT45UgZ1olwgjsAjlG4/923c2a85f32a8e6b054a4b553ed98fe0/TATA_IPL_2027_-_Retained_Player_List.pdf",
+    "released": "https://www.iplt20.com/cms/files/jot2qw8s50z1/3gFAJ4z1USxcXYhaZVl65L/2a463a9c02a5bb7fd12fa3fbe91cc299/TATA_IPL_2027-_Release_Player_List.pdf",
+    "auction_list": "https://www.iplt20.com/cms/files/jot2qw8s50z1/1C2rzkzPKzoAooxX6DUxJ2/98f575a1549feb25c4834476e1cfd4cb/TATA_IPL_2027_Auction_List_3rd_December.pdf"
+  },
+  "previousSnapshot": "20261203T172246Z",
+  "counts": {
+    "franchises": 10,
+    "retainedPlayers": 184,
+    "releasedPlayers": 89,
+    "tradedPlayers": 14,
+    "finalAuctionList": 282,
+    "verifiedTeamLogos": 10,
+    "verifiedPlayerPhotos": 299,
+    "placeholderPlayerPhotos": 199
+  },
+  "validation": {
+    "all10FranchisesPresent": true,
+    "retainedMatchesOfficial184": true,
+    "releasedMatchesOfficial89": true,
+    "auctionListMatchesOfficial282": true,
+    "noDuplicateAuctionPlayers": true,
+    "noRetainedInAuction": true,
+    "allImageFilesExistOnDisk": true,
+    "allAuctionCountriesPopulated": true,
+    "noFlightTokensInFields": true
+  },
+  "failedDownloads": [
+    {
+      "type": "player_photo",
+      "id": "jos-buttler",
+      "url": "https://www.iplt20.com/api/team-assets?pathname=player%2F8903%2F2879%2F16261.png&brand=ipl",
+      "error": "The read operation timed out"
+    },
+    {
+      "type": "player_photo",
+      "id": "harpreet-brar",
+      "url": "https://www.iplt20.com/api/team-assets?pathname=player%2F8903%2F2040%2F69782.png&brand=ipl",
+      "error": "The read operation timed out"
+    }
+  ]
+}

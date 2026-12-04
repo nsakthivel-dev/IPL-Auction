@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-12-03T17:18:35.373212+00:00",
+  "totalUniquePlayers": 498,
+  "verifiedOfficialPhotos": 301,
+  "neutralPlaceholders": 197,
+  "missingImageFilesOnDisk": [],
+  "unverifiedRolesCount": 28,
+  "unverifiedNationalitiesCount": 5,
+  "checks": {
+    "all10FranchisesPresent": true,
+    "retainedMatchesOfficial184": true,
+    "releasedMatchesOfficial89": true,
+    "auctionListMatchesOfficial282": true,
+    "noDuplicateAuctionPlayers": true,
+    "noRetainedInAuction": true,
+    "allImageFilesExistOnDisk": true,
+    "allAuctionCountriesPopulated": true
+  },
+  "rootCausesFixed": [
+    "Replaced auction-row-ID IPLHeadshot2026/{id}.png lookups with verified per-player iplt20.com/players/{uuid}/{slug} profile image extraction.",
+    "Purged all stale/mismatched player PNG files and switched to canonical slug player_id filenames.",
+    "Fixed released.pdf 5-column left-margin (-9 chars) to recover all 89 official released players (previously 66).",
+    "Added USA and associate countries to auction_list.pdf parser (fixing Andries Gous #104 and Amshi de Silva #267).",
+    "Eliminated fallback default 'All-Rounder' role assignment on retained players; roles now come from official profiles/PDFs."
+  ]
+}

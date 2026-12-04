@@ -1,0 +1,142 @@
+[
+  {
+    "playerId": "harshal-patel",
+    "name": "Harshal Patel",
+    "toTeam": "GT",
+    "fromTeam": null,
+    "salaryCr": 4.0,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "jack-edwards",
+    "name": "Jack Edwards",
+    "toTeam": "CSK",
+    "fromTeam": null,
+    "salaryCr": 3.0,
+    "isOverseas": true,
+    "role": "All-Rounder",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "liam-livingstone",
+    "name": "Liam Livingstone",
+    "toTeam": "CSK",
+    "fromTeam": null,
+    "salaryCr": 6.0,
+    "isOverseas": true,
+    "role": "$L41",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "kuldeep-yadav",
+    "name": "Kuldeep Yadav",
+    "toTeam": "LSG",
+    "fromTeam": null,
+    "salaryCr": 13.25,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "rishabh-pant",
+    "name": "Rishabh Pant",
+    "toTeam": "DC",
+    "fromTeam": null,
+    "salaryCr": 15.0,
+    "isOverseas": false,
+    "role": "$L43",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "zeeshan-ansari",
+    "name": "Zeeshan Ansari",
+    "toTeam": "DC",
+    "fromTeam": null,
+    "salaryCr": 0.4,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "sam-curran",
+    "name": "Sam Curran",
+    "toTeam": "LSG",
+    "fromTeam": null,
+    "salaryCr": 2.4,
+    "isOverseas": true,
+    "role": "$L41",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "arshdeep-singh",
+    "name": "Arshdeep Singh",
+    "toTeam": "MI",
+    "fromTeam": null,
+    "salaryCr": 18.0,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "hardik-pandya",
+    "name": "Hardik Pandya",
+    "toTeam": "PBKS",
+    "fromTeam": null,
+    "salaryCr": 18.0,
+    "isOverseas": false,
+    "role": "All-Rounder",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "manimaran-siddharth",
+    "name": "Manimaran Siddharth",
+    "toTeam": "RR",
+    "fromTeam": null,
+    "salaryCr": 0.75,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "khaleel-ahmed",
+    "name": "Khaleel Ahmed",
+    "toTeam": "SRH",
+    "fromTeam": null,
+    "salaryCr": 4.8,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "mohammed-shami",
+    "name": "Mohammed Shami",
+    "toTeam": "RR",
+    "fromTeam": null,
+    "salaryCr": 8.0,
+    "isOverseas": false,
+    "role": "Bowler",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "nathan-ellis",
+    "name": "Nathan Ellis",
+    "toTeam": "SRH",
+    "fromTeam": null,
+    "salaryCr": 2.0,
+    "isOverseas": true,
+    "role": "$L41",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  },
+  {
+    "playerId": "t-natarajan",
+    "name": "T. Natarajan",
+    "toTeam": "SRH",
+    "fromTeam": null,
+    "salaryCr": 5.0,
+    "isOverseas": false,
+    "role": "Unknown",
+    "verifiedSource": "TATA IPL 2027 Retained Player List (T)"
+  }
+]
