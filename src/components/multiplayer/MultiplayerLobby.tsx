@@ -17,8 +17,9 @@ import {
   WifiOff,
 } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
+import { FRANCHISE_STADIUMS, MULTIPLAYER_MODE_BACKGROUND } from "@/lib/stadiums";
 import type { ParticipantSlotState, PublicRoomSnapshot } from "@/lib/multiplayer/types";
-import { RoomChatPanel } from "./RoomChatPanel";
+import { FloatingRoomChat } from "./FloatingRoomChat";
 
 interface Props {
   snapshot: PublicRoomSnapshot;
@@ -105,10 +106,36 @@ export function MultiplayerLobby({
     ? snapshot.runtimeMap[inspectedTeamId]
     : null;
 
+  const activeTeamId = me?.franchiseId || null;
+  const activeStadium = activeTeamId ? FRANCHISE_STADIUMS[activeTeamId] : null;
+
   return (
-    <div className="space-y-5">
+    <>
+      {/* Crossfading Full-Screen Stadium Background while choosing team */}
+      <div className="pointer-events-none fixed inset-0 z-0">
+        <img
+          src={MULTIPLAYER_MODE_BACKGROUND}
+          alt="Multiplayer Auction Arena"
+          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${
+            activeStadium ? "opacity-0" : "opacity-100"
+          }`}
+        />
+        {Object.entries(FRANCHISE_STADIUMS).map(([teamCode, st]) => (
+          <img
+            key={teamCode}
+            src={st.imagePath}
+            alt={st.venueName}
+            className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-700 ${
+              activeTeamId === teamCode ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        ))}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#060a14]/82 via-[#060a14]/72 to-[#060a14]/94" />
+      </div>
+
+      <div className="relative z-10 space-y-5">
       {/* ROOM HEADER & INVITE BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border border-white/[0.08] bg-[#090f1d] px-5 py-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border border-white/[0.08] bg-[#090f1d]/85 px-5 py-4 backdrop-blur-md">
         <div className="flex flex-wrap items-center gap-4">
           <div>
             <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
@@ -327,17 +354,11 @@ export function MultiplayerLobby({
               })}
             </div>
           </div>
-
-          <RoomChatPanel
-            messages={snapshot.chat}
-            currentUserId={currentUserId}
-            onSend={onSendChat}
-          />
         </div>
 
         {/* RIGHT COLUMN: 10 FRANCHISE SELECTION & BOT MANAGEMENT */}
         <div className="space-y-4 lg:col-span-8">
-          <div className="border border-white/[0.08] bg-[#090f1d] p-5">
+          <div className="border border-white/[0.08] bg-[#090f1d]/85 p-5 backdrop-blur-md">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3">
               <div>
                 <h2 className="text-sm font-black uppercase tracking-wider text-white">
@@ -509,6 +530,13 @@ export function MultiplayerLobby({
           </div>
         </div>
       </div>
-    </div>
+
+      <FloatingRoomChat
+        messages={snapshot.chat}
+        currentUserId={currentUserId}
+        onSend={onSendChat}
+      />
+      </div>
+    </>
   );
 }
