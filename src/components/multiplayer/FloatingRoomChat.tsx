@@ -117,7 +117,7 @@ export function FloatingRoomChat({ messages, currentUserId, onSend }: Props) {
           ? { left: `${pos.x}px`, top: `${pos.y}px` }
           : { right: "20px", bottom: "20px" }
       }
-      className="fixed z-50 flex w-[calc(100vw-24px)] max-w-[360px] flex-col border border-white/15 bg-[#090f1d]/95 shadow-2xl shadow-black/80 backdrop-blur-md"
+      className="fixed z-50 flex h-[340px] w-[calc(100vw-24px)] max-w-[330px] flex-col overflow-hidden border border-white/15 bg-[#090f1d]/95 shadow-2xl shadow-black/80 backdrop-blur-md"
     >
       {/* Draggable Header */}
       <div
@@ -146,8 +146,7 @@ export function FloatingRoomChat({ messages, currentUserId, onSend }: Props) {
       {/* Messages */}
       <div
         ref={listRef}
-        className="flex-1 space-y-1.5 overflow-y-auto p-3"
-        style={{ height: "250px" }}
+        className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3"
       >
         {messages.length === 0 ? (
           <p className="text-xs text-slate-500">No messages yet.</p>
