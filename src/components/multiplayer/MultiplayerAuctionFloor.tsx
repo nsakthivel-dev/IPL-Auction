@@ -20,7 +20,7 @@ import { playBidSound, playGavelSound } from "@/lib/ai/sound";
 import type { AuctionStatePhase, FranchiseLotStatus, SimulationPace } from "@/lib/ai/state-machine";
 import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
-import { RoomChatPanel } from "./RoomChatPanel";
+import { FloatingRoomChat } from "./FloatingRoomChat";
 
 interface Props {
   snapshot: PublicRoomSnapshot;
@@ -625,77 +625,74 @@ export function MultiplayerAuctionFloor({
         </section>
       </div>
 
-      {/* BOTTOM: LIVE BIDDING TIMELINE + LIGHTWEIGHT ROOM CHAT */}
-      <div className="grid gap-4 lg:grid-cols-12">
-        <div className="border border-white/[0.08] bg-[#090f1d] p-4 lg:col-span-8">
-          <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
-            <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
-              <Clock className="h-3.5 w-3.5 text-amber-400" />
-              Live Bidding Timeline
-            </h3>
-            <span className="text-[11px] tabular-nums text-slate-400">
-              {snapshot.feed.length} events
-            </span>
-          </div>
+      {/* BOTTOM: LIVE BIDDING TIMELINE */}
+      <div className="border border-white/[0.08] bg-[#090f1d] p-4">
+        <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
+          <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
+            <Clock className="h-3.5 w-3.5 text-amber-400" />
+            Live Bidding Timeline
+          </h3>
+          <span className="text-[11px] tabular-nums text-slate-400">
+            {snapshot.feed.length} events
+          </span>
+        </div>
 
-          {snapshot.feed.length === 0 ? (
-            <p className="text-xs text-slate-500">No auction events yet.</p>
-          ) : (
-            <div className="max-h-48 divide-y divide-white/[0.05] overflow-y-auto pr-1">
-              {snapshot.feed.map((ev) => {
-                const teamLogo = ev.teamId ? snapshot.runtimeMap[ev.teamId]?.franchise.logoPath : null;
-                return (
-                  <div
-                    key={ev.id}
-                    className="flex items-center justify-between bg-[#060a14]/60 px-3 py-1.5 text-xs"
-                  >
-                    <div className="flex min-w-0 items-center gap-2.5">
-                      <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">
-                        {formatTime(ev.timestamp)}
-                      </span>
-                      {teamLogo && (
-                        <img
-                          src={teamLogo}
-                          alt={ev.teamId}
-                          className="h-4 w-4 shrink-0 object-contain"
-                        />
-                      )}
-                      <span
-                        className={`truncate ${
-                          ev.type === "SOLD"
-                            ? "font-bold text-emerald-300"
-                            : ev.type === "UNSOLD"
-                            ? "font-bold text-rose-300"
-                            : ev.type === "WITHDRAW"
-                            ? "text-slate-400"
-                            : ev.teamId === userTeamId
-                            ? "font-bold text-amber-300"
-                            : "text-slate-200"
-                        }`}
-                      >
-                        {ev.message}
-                      </span>
-                    </div>
-                    {ev.amountCr !== undefined && (
-                      <span className="ml-3 shrink-0 font-bold tabular-nums text-white">
-                        {formatCr(ev.amountCr)}
-                      </span>
+        {snapshot.feed.length === 0 ? (
+          <p className="text-xs text-slate-500">No auction events yet.</p>
+        ) : (
+          <div className="max-h-48 divide-y divide-white/[0.05] overflow-y-auto pr-1">
+            {snapshot.feed.map((ev) => {
+              const teamLogo = ev.teamId ? snapshot.runtimeMap[ev.teamId]?.franchise.logoPath : null;
+              return (
+                <div
+                  key={ev.id}
+                  className="flex items-center justify-between bg-[#060a14]/60 px-3 py-1.5 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">
+                      {formatTime(ev.timestamp)}
+                    </span>
+                    {teamLogo && (
+                      <img
+                        src={teamLogo}
+                        alt={ev.teamId}
+                        className="h-4 w-4 shrink-0 object-contain"
+                      />
                     )}
+                    <span
+                      className={`truncate ${
+                        ev.type === "SOLD"
+                          ? "font-bold text-emerald-300"
+                          : ev.type === "UNSOLD"
+                          ? "font-bold text-rose-300"
+                          : ev.type === "WITHDRAW"
+                          ? "text-slate-400"
+                          : ev.teamId === userTeamId
+                          ? "font-bold text-amber-300"
+                          : "text-slate-200"
+                      }`}
+                    >
+                      {ev.message}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="lg:col-span-4">
-          <RoomChatPanel
-            messages={snapshot.chat}
-            currentUserId={currentUserId}
-            onSend={onSendChat}
-          />
-        </div>
+                  {ev.amountCr !== undefined && (
+                    <span className="ml-3 shrink-0 font-bold tabular-nums text-white">
+                      {formatCr(ev.amountCr)}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
+
+      {/* FLOATING DRAGGABLE ROOM CHAT */}
+      <FloatingRoomChat
+        messages={snapshot.chat}
+        currentUserId={currentUserId}
+        onSend={onSendChat}
+      />
     </div>
   );
 }
