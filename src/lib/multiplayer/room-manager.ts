@@ -417,9 +417,10 @@ export class MultiplayerRoomManager {
       if (claimedByHuman) {
         return { ok: false, error: `${franchiseId} is already selected by another player.` };
       }
-      const claimedByBot = room.bots.some((b) => b.franchiseId === franchiseId);
-      if (claimedByBot) {
-        return { ok: false, error: `${franchiseId} is currently assigned to an AI bot.` };
+      // If an AI bot currently holds this franchise, release the bot so the human can take it
+      const botIdx = room.bots.findIndex((b) => b.franchiseId === franchiseId);
+      if (botIdx !== -1) {
+        room.bots.splice(botIdx, 1);
       }
     }
 
@@ -531,9 +532,11 @@ export class MultiplayerRoomManager {
       ...room.bots.map((b) => b.franchiseId),
     ]);
 
+    const maxBotsAllowed = Math.max(0, TOTAL_FRANCHISES - room.participants.length);
     let added = 0;
     const now = Date.now();
     for (const f of this.dataset.franchises) {
+      if (room.bots.length >= maxBotsAllowed) break;
       if (!taken.has(f.shortName)) {
         room.bots.push({ franchiseId: f.shortName, addedAt: now });
         taken.add(f.shortName);

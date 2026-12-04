@@ -78,18 +78,28 @@ export function MultiplayerLobby({
   }
   const botSet = new Set(snapshot.bots.map((b) => b.franchiseId));
 
-  // Build 8 human slots
-  const slots = Array.from({ length: snapshot.maxHumans }, (_, idx) => {
-    const p = snapshot.participants[idx] || null;
-    let slotState: ParticipantSlotState = "EMPTY";
-    if (p) {
-      if (!p.isConnected) slotState = "DISCONNECTED";
-      else if (p.isHost) slotState = "HOST";
-      else if (p.isReady) slotState = "READY";
-      else slotState = "WAITING";
-    }
-    return { idx, participant: p, slotState };
-  });
+  // Build unified 10-team participant slots: Humans first, then AI Bots, then Empty
+  type LobbySlot =
+    | { kind: "human"; idx: number; participant: (typeof snapshot.participants)[number]; slotState: ParticipantSlotState }
+    | { kind: "bot"; idx: number; franchiseId: string }
+    | { kind: "empty"; idx: number };
+
+  const slots: LobbySlot[] = [];
+  for (let i = 0; i < snapshot.participants.length; i++) {
+    const p = snapshot.participants[i];
+    let slotState: ParticipantSlotState = "WAITING";
+    if (!p.isConnected) slotState = "DISCONNECTED";
+    else if (p.isHost) slotState = "HOST";
+    else if (p.isReady) slotState = "READY";
+    slots.push({ kind: "human", idx: slots.length, participant: p, slotState });
+  }
+  for (const b of snapshot.bots) {
+    if (slots.length >= 10) break;
+    slots.push({ kind: "bot", idx: slots.length, franchiseId: b.franchiseId });
+  }
+  while (slots.length < 10) {
+    slots.push({ kind: "empty", idx: slots.length });
+  }
 
   const inspectedRuntime = inspectedTeamId
     ? snapshot.runtimeMap[inspectedTeamId]
@@ -185,24 +195,25 @@ export function MultiplayerLobby({
             <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
               <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
                 <Users className="h-3.5 w-3.5 text-amber-400" />
-                <span>Player Slots ({snapshot.participants.length}/8)</span>
+                <span>
+                  Auction Slots ({snapshot.participants.length} Humans • {snapshot.bots.length} Bots)
+                </span>
               </h2>
             </div>
 
             <div className="space-y-2">
-              {slots.map(({ idx, participant, slotState }) => (
-                <div
-                  key={idx}
-                  className={`flex items-center justify-between border px-3 py-2 text-xs ${
-                    participant?.userId === currentUserId
-                      ? "border-amber-400/50 bg-amber-500/10"
-                      : participant
-                      ? "border-white/[0.08] bg-[#060a14]"
-                      : "border-dashed border-white/[0.06] bg-[#050811]/60"
-                  }`}
-                >
-                  {participant ? (
-                    <>
+              {slots.map((slot) => {
+                if (slot.kind === "human") {
+                  const { participant, slotState } = slot;
+                  return (
+                    <div
+                      key={`human-${participant.userId}`}
+                      className={`flex items-center justify-between border px-3 py-2 text-xs ${
+                        participant.userId === currentUserId
+                          ? "border-amber-400/50 bg-amber-500/10"
+                          : "border-white/[0.08] bg-[#060a14]"
+                      }`}
+                    >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="text-base">{participant.avatar}</span>
                         <div className="min-w-0">
@@ -253,17 +264,67 @@ export function MultiplayerLobby({
                           </button>
                         )}
                       </div>
-                    </>
-                  ) : (
-                    <div className="flex w-full items-center justify-between text-[11px] text-slate-500">
-                      <span>Slot #{idx + 1}</span>
-                      <span className="text-[9px] font-bold uppercase tracking-wider">
-                        EMPTY
-                      </span>
                     </div>
-                  )}
-                </div>
-              ))}
+                  );
+                }
+
+                if (slot.kind === "bot") {
+                  const botTeam = snapshot.runtimeMap[slot.franchiseId];
+                  return (
+                    <div
+                      key={`bot-${slot.franchiseId}`}
+                      className="flex items-center justify-between border border-sky-500/25 bg-sky-500/[0.06] px-3 py-2 text-xs"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        {botTeam?.franchise.logoPath ? (
+                          <img
+                            src={botTeam.franchise.logoPath}
+                            alt={slot.franchiseId}
+                            className="h-5 w-5 shrink-0 object-contain"
+                          />
+                        ) : (
+                          <Bot className="h-4 w-4 shrink-0 text-sky-400" />
+                        )}
+                        <div className="min-w-0">
+                          <div className="truncate font-bold text-slate-200">
+                            AI Bot
+                          </div>
+                          <div className="text-[10px] text-sky-300">
+                            Team: {slot.franchiseId}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-sky-300">
+                          BOT
+                        </span>
+                        {isHost && (
+                          <button
+                            onClick={() => onRemoveBot(slot.franchiseId)}
+                            title={`Remove ${slot.franchiseId} bot`}
+                            className="p-1 text-slate-500 hover:text-rose-400"
+                          >
+                            <UserMinus className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div
+                    key={`empty-${slot.idx}`}
+                    className="flex items-center justify-between border border-dashed border-white/[0.06] bg-[#050811]/60 px-3 py-2 text-[11px] text-slate-500"
+                  >
+                    <span>Slot #{slot.idx + 1}</span>
+                    <span className="text-[9px] font-bold uppercase tracking-wider">
+                      EMPTY
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -378,12 +439,18 @@ export function MultiplayerLobby({
                             <span className="border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[10px] font-bold text-sky-300">
                               AI Bot
                             </span>
+                            <button
+                              onClick={() => onSelectFranchise(sn)}
+                              className="bg-white/10 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-white hover:bg-amber-400 hover:text-slate-950"
+                            >
+                              Select
+                            </button>
                             {isHost && (
                               <button
                                 onClick={() => onRemoveBot(sn)}
                                 className="border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[10px] font-bold text-rose-300 hover:bg-rose-500/20"
                               >
-                                Remove Bot
+                                Remove
                               </button>
                             )}
                           </>
