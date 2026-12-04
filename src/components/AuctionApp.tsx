@@ -588,6 +588,16 @@ export function AuctionApp({
             retainedPlayers={dataset.retainedPlayers}
             releasedPlayers={dataset.releasedPlayers}
             tradedPlayers={dataset.tradedPlayers}
+            purchasedPlayers={purchasedPlayers}
+            unsoldPool={unsoldPool}
+            currentAuctionPlayerId={
+              auctionStarted ? auctionQueue[currentIndex]?.id ?? null : null
+            }
+            activeSetNo={
+              auctionStarted && auctionQueue[currentIndex]
+                ? auctionQueue[currentIndex].setNo
+                : null
+            }
             onInspectPlayer={setInspectedPlayer}
           />
         )}

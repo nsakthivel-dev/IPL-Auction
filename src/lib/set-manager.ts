@@ -1,5 +1,20 @@
 import type { AuctionPlayer } from "./types";
 
+export function getOfficialSetCategory(setCode: string): string {
+  const code = (setCode || "").toUpperCase();
+  if (code.startsWith("UBA")) return "Uncapped Batters";
+  if (code.startsWith("UAL")) return "Uncapped All-Rounders";
+  if (code.startsWith("UWK")) return "Uncapped Wicketkeepers";
+  if (code.startsWith("UFA")) return "Uncapped Fast Bowlers";
+  if (code.startsWith("USP")) return "Uncapped Spinners";
+  if (code.startsWith("BA")) return "Batters";
+  if (code.startsWith("AL")) return "All-Rounders";
+  if (code.startsWith("WK")) return "Wicketkeepers";
+  if (code.startsWith("FA")) return "Fast Bowlers";
+  if (code.startsWith("SP")) return "Spinners";
+  return "Auction Set";
+}
+
 export interface AuctionSetInfo {
   setNo: number;
   setCode: string;
