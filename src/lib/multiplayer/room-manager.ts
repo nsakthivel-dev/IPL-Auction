@@ -13,10 +13,12 @@ import {
 } from "../ai/state-machine";
 import type { AuctionPlayer, FranchiseRuntimeState } from "../types";
 import { getRoomDatabase, type StoredParticipant, type StoredRoomRecord } from "./room-db";
+import { persistFinalResultsIfCompleted } from "./results-store";
 import type {
   ClientSessionCredentials,
   MultiplayerAuctionState,
   PublicRoomSnapshot,
+  RemainingSetPlayer,
   RoomChatMessage,
   SkipPollVote,
   SkipSetPoll,
@@ -664,6 +666,8 @@ export class MultiplayerRoomManager {
       purchased: [],
       unsoldIds: [],
       skippedIds: [],
+      currentLotBids: [],
+      soldBidHistories: {},
       lot: initLot,
       countdownMs: 0,
       phaseDurationMs: 0,
@@ -705,6 +709,8 @@ export class MultiplayerRoomManager {
 
       room.status = "LIVE";
       room.auctionState.lot = initLot;
+      room.auctionState.currentLotBids = [];
+      room.auctionState.soldBidHistories = room.auctionState.soldBidHistories ?? {};
       room.auctionState.countdownMs = dur;
       room.auctionState.phaseDurationMs = dur;
       room.auctionState.feed = firstPlayer
@@ -733,6 +739,8 @@ export class MultiplayerRoomManager {
         purchased: [],
         unsoldIds: [],
         skippedIds: [],
+        currentLotBids: [],
+        soldBidHistories: {},
         lot: initLot,
         countdownMs: dur,
         phaseDurationMs: dur,
@@ -1138,6 +1146,17 @@ export class MultiplayerRoomManager {
     st.phaseDurationMs = dur;
     this.aiCheckCountdown.set(room.roomId, 1000);
 
+    const nextSeq = (st.currentLotBids?.length ?? 0) + 1;
+    st.currentLotBids = [
+      ...(st.currentLotBids ?? []),
+      {
+        sequence: nextSeq,
+        teamId,
+        amountCr: nextBidCr,
+        timestamp: Date.now(),
+      },
+    ];
+
     st.feed = [
       {
         id: crypto.randomUUID(),
@@ -1445,6 +1464,16 @@ export class MultiplayerRoomManager {
             room.roomId,
             Math.max(250, Math.round(res.winningBid.delayMs * 0.5))
           );
+          const nextSeq = (st.currentLotBids?.length ?? 0) + 1;
+          st.currentLotBids = [
+            ...(st.currentLotBids ?? []),
+            {
+              sequence: nextSeq,
+              teamId,
+              amountCr,
+              timestamp: Date.now(),
+            },
+          ];
           st.feed = [
             {
               id: crypto.randomUUID(),
@@ -1557,6 +1586,10 @@ export class MultiplayerRoomManager {
       }
 
       st.purchased = commit.purchasedPlayers;
+      st.soldBidHistories = {
+        ...(st.soldBidHistories ?? {}),
+        [player.id]: [...(st.currentLotBids ?? [])],
+      };
       st.lot = { ...st.lot, phase: "SOLD", resolved: true };
       st.countdownMs = 1500;
       st.phaseDurationMs = st.countdownMs;
@@ -1608,6 +1641,7 @@ export class MultiplayerRoomManager {
       const initLot = createInitialLotState(nextPlayer);
       const dur = getPhaseDurationMs(initLot.phase);
       st.lot = initLot;
+      st.currentLotBids = [];
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
       if (nextPlayer) {
@@ -1642,6 +1676,7 @@ export class MultiplayerRoomManager {
       const initLot = createInitialLotState(firstAccel);
       const dur = getPhaseDurationMs(initLot.phase);
       st.lot = initLot;
+      st.currentLotBids = [];
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
       this.pushSystemChat(
@@ -1660,6 +1695,7 @@ export class MultiplayerRoomManager {
     room.status = "COMPLETED";
     this.pushSystemChat(room, "IPL 2027 Multiplayer Auction Completed!");
     this.persist(room);
+    persistFinalResultsIfCompleted(room);
     this.emitRoomUpdate(room);
   }
 
@@ -1685,6 +1721,36 @@ export class MultiplayerRoomManager {
     );
 
     const readiness = this.evaluateStartReadiness(room);
+
+    // Remaining un-auctioned players in the currently active official set, sorted A-Z for reference display only
+    const remainingSetPlayers: RemainingSetPlayer[] = [];
+    if (st && currentPlayer) {
+      const processedIds = new Set<string>([
+        ...purchased.map((p) => p.id),
+        ...st.unsoldIds,
+        ...(st.skippedIds ?? []),
+      ]);
+      const seenIds = new Set<string>();
+      for (let i = st.currentIndex + 1; i < st.queueIds.length; i++) {
+        const pid = st.queueIds[i];
+        if (processedIds.has(pid) || seenIds.has(pid)) continue;
+        const p = this.playerById.get(pid);
+        if (!p || p.setNo !== currentPlayer.setNo) continue;
+        seenIds.add(pid);
+        remainingSetPlayers.push({
+          id: p.id,
+          name: p.name,
+          role: p.role,
+          country: p.country,
+          isOverseas: p.isOverseas,
+          reservePriceCr: p.reservePriceCr,
+          photoPath: p.photoPath || "/assets/players/placeholder.svg",
+          setNo: p.setNo,
+          setCode: p.setCode,
+        });
+      }
+      remainingSetPlayers.sort((a, b) => a.name.localeCompare(b.name));
+    }
 
     return {
       roomId: room.roomId,
@@ -1716,6 +1782,8 @@ export class MultiplayerRoomManager {
       countdownMs: st?.countdownMs ?? 0,
       phaseDurationMs: st?.phaseDurationMs ?? 0,
       purchasedPlayers: purchased,
+      soldBidHistories: st?.soldBidHistories ?? {},
+      remainingSetPlayers,
       unsoldCount: st?.unsoldIds.length ?? 0,
       skippedCount: st?.skippedIds?.length ?? 0,
       skipPoll: this.activePolls.get(room.roomId) ?? null,

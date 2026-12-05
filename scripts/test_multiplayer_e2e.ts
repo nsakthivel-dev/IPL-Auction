@@ -11,6 +11,11 @@ if (fs.existsSync(testDbPath)) fs.unlinkSync(testDbPath);
 process.env.AUCTION_DB_PATH = testDbPath;
 
 import { getRoomManager } from "../src/lib/multiplayer/room-manager";
+import { getRoomDatabase } from "../src/lib/multiplayer/room-db";
+import {
+  getPublicAuctionResults,
+  persistFinalResultsIfCompleted,
+} from "../src/lib/multiplayer/results-store";
 import { auditAllFranchises } from "../src/lib/squad-rules";
 import type { ClientSessionCredentials, PublicRoomSnapshot } from "../src/lib/multiplayer/types";
 
@@ -500,7 +505,52 @@ async function runTests() {
     const audit = auditAllFranchises(afterSkipSnap.runtimeMap);
     assert.equal(audit.valid, true, `26. Final 10-franchise audit failed: ${audit.errors.join("; ")}`);
 
-    console.log("ALL 26 MULTIPLAYER E2E, SKIP-SET & CONCURRENCY TESTS PASSED!");
+    // 27. Persistent Public Results & Sanitization
+    const db = getRoomDatabase();
+    const storedRooms = db.loadAllRooms();
+    const storedRoom = storedRooms.find((r) => r.roomId === roomId)!;
+    storedRoom.status = "COMPLETED";
+    const savedOnce = persistFinalResultsIfCompleted(storedRoom);
+    assert.ok(savedOnce, "27a. Completed room persists final results");
+    const savedTwice = persistFinalResultsIfCompleted(storedRoom);
+    assert.equal(
+      savedTwice?.completedAt,
+      savedOnce?.completedAt,
+      "27b. Duplicate result generation prevented"
+    );
+
+    const publicResults = getPublicAuctionResults(roomId)!;
+    assert.equal(Object.keys(publicResults.franchises).length, 10, "27c. All 10 franchises present");
+    for (const [sn, fr] of Object.entries(publicResults.franchises)) {
+      const rt = afterSkipSnap.runtimeMap[sn];
+      assert.equal(fr.squadSize, rt.totalPlayers, `27d. ${sn} squadSize matches`);
+      assert.equal(fr.overseasCount, rt.overseasCount, `27e. ${sn} overseasCount matches`);
+      assert.equal(fr.purseSpentCr, rt.purseSpentCr, `27f. ${sn} purseSpentCr matches`);
+      assert.equal(fr.purseRemainingCr, rt.purseRemainingCr, `27g. ${sn} purseRemainingCr matches`);
+      assert.equal(fr.purchased.length, rt.purchased.length, `27h. ${sn} purchased count matches`);
+    }
+    const serialized = JSON.stringify(publicResults);
+    assert.equal(serialized.includes("sessionToken"), false, "27i. No sessionToken exposed");
+    assert.equal(serialized.includes("participants"), false, "27j. No participants exposed");
+
+    // 28. Remaining Set Players (A-Z) & Sold Bid Histories
+    const remNames = afterSkipSnap.remainingSetPlayers.map((p) => p.name);
+    const sortedRemNames = [...remNames].sort((a, b) => a.localeCompare(b));
+    assert.deepEqual(remNames, sortedRemNames, "28a. Remaining set players sorted A-Z");
+    assert.ok(
+      afterSkipSnap.remainingSetPlayers.every(
+        (p) =>
+          p.setNo === afterSkipSnap.currentPlayer!.setNo &&
+          p.id !== afterSkipSnap.currentPlayer!.id
+      ),
+      "28b. Remaining list only includes un-auctioned players in active set"
+    );
+    assert.ok(
+      typeof afterSkipSnap.soldBidHistories === "object" && afterSkipSnap.soldBidHistories !== null,
+      "28c. soldBidHistories present on snapshot"
+    );
+
+    console.log("ALL 28 MULTIPLAYER E2E, PANELS, RESULTS & CONCURRENCY TESTS PASSED!");
   } finally {
     for (const c of clients) {
       if (c.connected) c.disconnect();

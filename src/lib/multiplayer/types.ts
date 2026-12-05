@@ -68,6 +68,25 @@ export interface SkipSetPoll {
   resolvedMessage: string | null;
 }
 
+export interface SoldPlayerBidEntry {
+  sequence: number;
+  teamId: string;
+  amountCr: number;
+  timestamp: number;
+}
+
+export interface RemainingSetPlayer {
+  id: string;
+  name: string;
+  role: string;
+  country: string;
+  isOverseas: boolean;
+  reservePriceCr: number;
+  photoPath: string;
+  setNo: number;
+  setCode: string;
+}
+
 export interface MultiplayerAuctionState {
   round: "initial" | "accelerated";
   queueIds: string[];
@@ -75,6 +94,8 @@ export interface MultiplayerAuctionState {
   purchased: PurchasedPlayer[];
   unsoldIds: string[];
   skippedIds?: string[];
+  currentLotBids?: SoldPlayerBidEntry[];
+  soldBidHistories?: Record<string, SoldPlayerBidEntry[]>;
   lot: LotMachineState;
   countdownMs: number;
   phaseDurationMs: number;
@@ -102,6 +123,8 @@ export interface PublicRoomSnapshot {
   countdownMs: number;
   phaseDurationMs: number;
   purchasedPlayers: PurchasedPlayer[];
+  soldBidHistories: Record<string, SoldPlayerBidEntry[]>;
+  remainingSetPlayers: RemainingSetPlayer[];
   unsoldCount: number;
   skippedCount: number;
   skipPoll: SkipSetPoll | null;
@@ -118,4 +141,62 @@ export interface ClientSessionCredentials {
   userId: string;
   sessionToken: string;
   displayName: string;
+}
+
+export interface PublicPurchasedPlayer {
+  id: string;
+  name: string;
+  role: string;
+  nationality: string;
+  isOverseas: boolean;
+  soldPriceCr: number;
+  photoPath: string;
+  setCode: string;
+}
+
+export interface PublicRetainedPlayer {
+  id: string;
+  name: string;
+  role: string;
+  nationality: string;
+  isOverseas: boolean;
+  salaryCr: number;
+  isTraded: boolean;
+  photoPath: string;
+}
+
+export interface PublicFranchiseResult {
+  franchise: {
+    id: string;
+    officialId: string;
+    name: string;
+    shortName: string;
+    primaryColor: string;
+    secondaryColor: string;
+    logoPath: string | null;
+    logoDarkPath: string | null;
+    homeVenue: string | null;
+    titlesCount: number;
+  };
+  squadSize: number;
+  overseasCount: number;
+  purseTotalCr: number;
+  purseSpentCr: number;
+  purseRemainingCr: number;
+  roleCounts: Record<string, number>;
+  purchased: PublicPurchasedPlayer[];
+  retained: PublicRetainedPlayer[];
+}
+
+export interface FinalAuctionResultsPayload {
+  auctionId: string;
+  roomCode: string;
+  completedAt: number;
+  summary: {
+    totalPlayersSold: number;
+    totalUnsold: number;
+    totalSkipped: number;
+    totalSpendCr: number;
+  };
+  franchises: Record<string, PublicFranchiseResult>;
 }

@@ -3,13 +3,16 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
-  Clock,
+  ChevronDown,
+  ChevronUp,
   Gavel,
+  Globe2,
   Layers,
   Pause,
   Play,
   SkipForward,
   Timer,
+  Trophy,
   Vote,
   Volume2,
   VolumeX,
@@ -87,8 +90,7 @@ export function MultiplayerAuctionFloor({
   const [liveCountdownMs, setLiveCountdownMs] = useState<number>(snapshot.countdownMs);
   const prevBidCountRef = useRef<number>(0);
   const prevPhaseRef = useRef<AuctionStatePhase>("READY");
-  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
-  const prevTopFeedIdRef = useRef<string | null>(snapshot.feed[0]?.id ?? null);
+  const [expandedSoldPlayerId, setExpandedSoldPlayerId] = useState<string | null>(null);
 
   const me = snapshot.participants.find((p) => p.userId === currentUserId);
   const userTeamId = me?.franchiseId || "";
@@ -170,17 +172,6 @@ export function MultiplayerAuctionFloor({
     isPaused,
     lot.resolved,
   ]);
-
-  useEffect(() => {
-    const topId = snapshot.feed[0]?.id ?? null;
-    if (topId && topId !== prevTopFeedIdRef.current) {
-      prevTopFeedIdRef.current = topId;
-      const el = timelineScrollRef.current;
-      if (el && el.scrollTop <= 16) {
-        el.scrollTop = 0;
-      }
-    }
-  }, [snapshot.feed]);
 
   const effectiveCountdownMs = isPaused ? snapshot.countdownMs : liveCountdownMs;
   const countdownSec = (effectiveCountdownMs / 1000).toFixed(1);
@@ -791,143 +782,209 @@ export function MultiplayerAuctionFloor({
         </section>
       </div>
 
-      {/* BOTTOM: LIVE BIDDING TIMELINE */}
-      <section className="border border-white/[0.08] bg-[#090f1d]">
-        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#060a14]/70 px-4 py-2">
-          <div className="flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            <h3 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
-              Live Bidding Timeline
+      {/* BOTTOM 2-COLUMN SECTION: SOLD PLAYERS & REMAINING SET PLAYERS */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* LEFT PANEL — SOLD PLAYERS & BID DETAILS */}
+        <section className="flex flex-col border border-white/[0.08] bg-[#090f1d]">
+          <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#060a14]/75 px-4 py-2.5">
+            <h3 className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
+              <Trophy className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Sold Players &amp; Bid Details</span>
             </h3>
+            <span className="font-mono text-[11px] font-bold tabular-nums text-emerald-400">
+              {snapshot.purchasedPlayers.length} sold
+            </span>
           </div>
-          <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-400">
-            {snapshot.feed.length} {snapshot.feed.length === 1 ? "event" : "events"}
-          </span>
-        </div>
 
-        {snapshot.feed.length === 0 ? (
-          <div className="px-4 py-3 text-xs text-slate-500">
-            Waiting for live auction events...
-          </div>
-        ) : (
-          <div
-            ref={timelineScrollRef}
-            className="max-h-[198px] divide-y divide-white/[0.05] overflow-y-auto"
-          >
-            {snapshot.feed
-              .filter((ev, idx, arr) => arr.findIndex((x) => x.id === ev.id) === idx)
-              .map((ev, idx) => {
-                const teamLogo = ev.teamId
-                  ? snapshot.runtimeMap[ev.teamId]?.franchise.logoPath
-                  : null;
-                const isLatest = idx === 0;
+          {snapshot.purchasedPlayers.length === 0 ? (
+            <div className="px-4 py-4 text-xs text-slate-500">
+              No players sold yet. Confirmed sales and bid histories will appear here.
+            </div>
+          ) : (
+            <div className="max-h-[268px] divide-y divide-white/[0.06] overflow-y-auto">
+              {[...snapshot.purchasedPlayers]
+                .reverse()
+                .filter((p, idx, arr) => arr.findIndex((x) => x.id === p.id) === idx)
+                .map((p) => {
+                  const winFranchise = snapshot.runtimeMap[p.soldToTeam]?.franchise;
+                  const history = snapshot.soldBidHistories?.[p.id] ?? [];
+                  const bidCount = history.length > 0 ? history.length : 1;
+                  const isExpanded = expandedSoldPlayerId === p.id;
 
-                let tag = "LOT";
-                let tagCls = "text-sky-300 bg-sky-500/10";
-                let rowCls = isLatest ? "bg-white/[0.035]" : "bg-transparent";
-                let descCls = "text-slate-200";
-                let description = ev.message;
-
-                if (ev.type === "BID") {
-                  tag = "BID";
-                  tagCls =
-                    ev.teamId === userTeamId
-                      ? "text-amber-300 bg-amber-500/15"
-                      : "text-emerald-300 bg-emerald-500/10";
-                  descCls =
-                    ev.teamId === userTeamId ? "font-bold text-amber-200" : "font-semibold text-white";
-                  description =
-                    ev.teamId && ev.amountCr !== undefined
-                      ? `${ev.teamId} BID ${formatCr(ev.amountCr)}`
-                      : ev.message;
-                } else if (ev.type === "WITHDRAW") {
-                  tag = "OUT";
-                  tagCls = "text-slate-400 bg-slate-800/80";
-                  descCls = "text-slate-400";
-                  description = ev.teamId ? `${ev.teamId} WITHDREW` : ev.message;
-                } else if (ev.type === "GOING_ONCE") {
-                  tag = "CALL 1";
-                  tagCls = "text-amber-300 bg-amber-500/15";
-                  rowCls = "bg-amber-500/[0.06]";
-                  descCls = "font-bold text-amber-200";
-                  description = `GOING ONCE${ev.teamId ? ` — ${ev.teamId}` : ""}`;
-                } else if (ev.type === "GOING_TWICE") {
-                  tag = "CALL 2";
-                  tagCls = "text-amber-200 bg-amber-500/20";
-                  rowCls = "bg-amber-500/[0.09]";
-                  descCls = "font-bold text-amber-100";
-                  description = `GOING TWICE${ev.teamId ? ` — ${ev.teamId}` : ""}`;
-                } else if (ev.type === "FINAL_CALL") {
-                  tag = "FINAL";
-                  tagCls = "text-rose-200 bg-rose-500/25";
-                  rowCls = "bg-rose-500/[0.12]";
-                  descCls = "font-extrabold text-rose-200";
-                  description = `FINAL CALL${ev.teamId ? ` — ${ev.teamId}` : ""}`;
-                } else if (ev.type === "SOLD") {
-                  tag = "SOLD";
-                  tagCls = "text-emerald-200 bg-emerald-500/25";
-                  rowCls = "bg-emerald-500/[0.11]";
-                  descCls = "font-extrabold text-emerald-200";
-                  description =
-                    ev.teamId && ev.amountCr !== undefined
-                      ? `SOLD TO ${ev.teamId} — ${formatCr(ev.amountCr)}`
-                      : ev.message;
-                } else if (ev.type === "UNSOLD") {
-                  tag = "UNSOLD";
-                  tagCls = "text-rose-300 bg-rose-500/15";
-                  rowCls = "bg-rose-950/30";
-                  descCls = "font-bold text-rose-300";
-                  description = "PLAYER UNSOLD";
-                }
-
-                return (
-                  <div
-                    key={ev.id}
-                    className={`flex items-center justify-between gap-3 px-4 py-1.5 text-xs transition-colors ${rowCls} ${
-                      isLatest ? "border-l-2 border-l-amber-400" : "border-l-2 border-l-transparent"
-                    }`}
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <span className="w-[62px] shrink-0 font-mono text-[11px] tabular-nums text-slate-500">
-                        {formatTime(ev.timestamp)}
-                      </span>
-
-                      <span
-                        className={`w-14 shrink-0 py-0.5 text-center text-[10px] font-extrabold uppercase tracking-wider ${tagCls}`}
+                  return (
+                    <div key={p.id} className="bg-[#060a14]/40">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedSoldPlayerId((cur) => (cur === p.id ? null : p.id))
+                        }
+                        className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left transition hover:bg-white/[0.03]"
                       >
-                        {tag}
-                      </span>
-
-                      <span className="flex w-5 shrink-0 items-center justify-center">
-                        {teamLogo ? (
+                        <div className="flex min-w-0 items-center gap-2.5">
                           <img
-                            src={teamLogo}
-                            alt={ev.teamId || "Franchise"}
-                            className="h-4 w-4 object-contain"
+                            src={p.photoPath || "/assets/players/placeholder.svg"}
+                            alt={p.name}
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src =
+                                "/assets/players/placeholder.svg";
+                            }}
+                            className="h-8 w-8 shrink-0 rounded-full border border-white/10 bg-[#040710] object-cover"
                           />
-                        ) : (
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-700" />
-                        )}
-                      </span>
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-bold text-white">
+                              {p.name}
+                            </div>
+                            <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400">
+                              {winFranchise?.logoPath && (
+                                <img
+                                  src={winFranchise.logoPath}
+                                  alt={p.soldToTeam}
+                                  className="h-3.5 w-3.5 shrink-0 object-contain"
+                                />
+                              )}
+                              <span className="font-bold text-slate-200">{p.soldToTeam}</span>
+                              <span>•</span>
+                              <span className="tabular-nums">
+                                {bidCount} {bidCount === 1 ? "bid" : "bids"}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
 
-                      <span className={`truncate ${descCls}`}>{description}</span>
+                        <div className="flex shrink-0 items-center gap-2.5">
+                          <span className="font-mono text-xs font-extrabold tabular-nums text-emerald-300">
+                            {formatCr(p.soldPriceCr)}
+                          </span>
+                          {isExpanded ? (
+                            <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                          ) : (
+                            <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                          )}
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="border-t border-white/[0.05] bg-[#04070f] px-4 py-2">
+                          <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                            Accepted Bid History ({bidCount})
+                          </div>
+                          {history.length === 0 ? (
+                            <div className="flex items-center justify-between py-1 text-[11px] text-emerald-300">
+                              <span className="font-semibold">
+                                #1 • {p.soldToTeam} (Winning Bid)
+                              </span>
+                              <span className="font-mono font-bold tabular-nums">
+                                {formatCr(p.soldPriceCr)}
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="divide-y divide-white/[0.04]">
+                              {history.map((b, bIdx) => {
+                                const isWinning = bIdx === history.length - 1;
+                                const bLogo =
+                                  snapshot.runtimeMap[b.teamId]?.franchise.logoPath;
+                                return (
+                                  <div
+                                    key={`${p.id}-bid-${b.sequence}`}
+                                    className={`flex items-center justify-between py-1 text-[11px] ${
+                                      isWinning ? "text-emerald-200" : "text-slate-300"
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-2">
+                                      <span className="w-6 font-mono text-[10px] tabular-nums text-slate-500">
+                                        #{b.sequence}
+                                      </span>
+                                      {bLogo && (
+                                        <img
+                                          src={bLogo}
+                                          alt={b.teamId}
+                                          className="h-3.5 w-3.5 object-contain"
+                                        />
+                                      )}
+                                      <span className="font-bold">{b.teamId}</span>
+                                      {isWinning && (
+                                        <span className="bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-emerald-300">
+                                          Winning Bid
+                                        </span>
+                                      )}
+                                    </div>
+                                    <span className="font-mono font-bold tabular-nums">
+                                      {formatCr(b.amountCr)}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
+                  );
+                })}
+            </div>
+          )}
+        </section>
 
-                    {ev.amountCr !== undefined && (
-                      <span
-                        className={`shrink-0 font-mono text-xs font-extrabold tabular-nums ${
-                          ev.type === "SOLD" ? "text-emerald-300" : "text-amber-300"
-                        }`}
-                      >
-                        {formatCr(ev.amountCr)}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+        {/* RIGHT PANEL — REMAINING PLAYERS IN CURRENT SET (ALPHABETICAL A-Z) */}
+        <section className="flex flex-col border border-white/[0.08] bg-[#090f1d]">
+          <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#060a14]/75 px-4 py-2.5">
+            <h3 className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
+              <Layers className="h-3.5 w-3.5 text-amber-400" />
+              <span>
+                Remaining in{" "}
+                {currentPlayer
+                  ? `SET ${currentPlayer.setNo} • ${currentPlayer.setCode}`
+                  : "Current Set"}
+              </span>
+            </h3>
+            <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
+              {snapshot.remainingSetPlayers.length} left (A–Z)
+            </span>
           </div>
-        )}
-      </section>
+
+          {snapshot.remainingSetPlayers.length === 0 ? (
+            <div className="px-4 py-4 text-xs text-slate-500">
+              No remaining un-auctioned players in this set.
+            </div>
+          ) : (
+            <div className="max-h-[268px] divide-y divide-white/[0.06] overflow-y-auto">
+              {snapshot.remainingSetPlayers.map((p) => (
+                <div
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 bg-[#060a14]/40 px-4 py-2 text-xs"
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <img
+                      src={p.photoPath || "/assets/players/placeholder.svg"}
+                      alt={p.name}
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).src =
+                          "/assets/players/placeholder.svg";
+                      }}
+                      className="h-8 w-8 shrink-0 rounded-full border border-white/10 bg-[#040710] object-cover"
+                    />
+                    <div className="min-w-0">
+                      <div className="truncate font-bold text-white">{p.name}</div>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[10px] text-slate-400">
+                        <span className="font-semibold text-slate-300">{p.role}</span>
+                        <span>•</span>
+                        <span className="inline-flex items-center gap-0.5">
+                          {p.isOverseas && <Globe2 className="h-2.5 w-2.5 text-sky-400" />}
+                          {p.country}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-amber-300">
+                    {formatCr(p.reservePriceCr)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* FLOATING DRAGGABLE ROOM CHAT */}
       <FloatingRoomChat

@@ -3,6 +3,7 @@ import path from "path";
 import { DatabaseSync } from "node:sqlite";
 import type { SimulationPace } from "../ai/state-machine";
 import type {
+  FinalAuctionResultsPayload,
   MultiplayerAuctionState,
   RoomBot,
   RoomChatMessage,
@@ -98,7 +99,49 @@ class MultiplayerRoomDatabase {
         timestamp INTEGER NOT NULL,
         FOREIGN KEY (room_id) REFERENCES rooms(room_id) ON DELETE CASCADE
       );
+
+      CREATE TABLE IF NOT EXISTS auction_results (
+        auction_id TEXT PRIMARY KEY,
+        room_code TEXT NOT NULL,
+        completed_at INTEGER NOT NULL,
+        total_players_sold INTEGER NOT NULL,
+        total_unsold INTEGER NOT NULL,
+        total_skipped INTEGER NOT NULL,
+        total_spend_cr REAL NOT NULL,
+        results_json TEXT NOT NULL
+      );
     `);
+  }
+
+  saveAuctionResultOnce(result: FinalAuctionResultsPayload) {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO auction_results (
+          auction_id, room_code, completed_at, total_players_sold, total_unsold, total_skipped, total_spend_cr, results_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        result.auctionId,
+        result.roomCode,
+        result.completedAt,
+        result.summary.totalPlayersSold,
+        result.summary.totalUnsold,
+        result.summary.totalSkipped,
+        result.summary.totalSpendCr,
+        JSON.stringify(result)
+      );
+  }
+
+  getAuctionResult(auctionId: string): FinalAuctionResultsPayload | null {
+    const row = this.db
+      .prepare("SELECT results_json FROM auction_results WHERE auction_id = ?")
+      .get(auctionId) as { results_json: string } | undefined;
+    if (!row) return null;
+    try {
+      return JSON.parse(row.results_json) as FinalAuctionResultsPayload;
+    } catch {
+      return null;
+    }
   }
 
   saveRoom(room: StoredRoomRecord) {
