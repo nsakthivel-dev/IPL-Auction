@@ -190,11 +190,11 @@ export function MultiplayerLobby({
             <button
               onClick={onStartAuction}
               disabled={!snapshot.canStart}
-              title={snapshot.startBlockedReason || "Start Live Auction"}
+              title={snapshot.startBlockedReason || "Enter Auction Floor"}
               className="inline-flex items-center gap-2 bg-emerald-400 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
             >
               <Play className="h-4 w-4" />
-              Start Auction
+              Enter Auction Floor
             </button>
           )}
 

@@ -12,7 +12,6 @@ import {
 } from "@/lib/multiplayer/socket-client";
 import type { ClientSessionCredentials, PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import type { PlayerStatistics } from "@/lib/types";
-import type { SimulationPace } from "@/lib/ai/state-machine";
 import { PlayerAnalyticsModal, type InspectablePlayer } from "../PlayerAnalyticsModal";
 import { MultiplayerLobby } from "./MultiplayerLobby";
 import { MultiplayerAuctionFloor } from "./MultiplayerAuctionFloor";
@@ -28,6 +27,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
   const [creds, setCreds] = useState<ClientSessionCredentials | null>(null);
   const [snapshot, setSnapshot] = useState<PublicRoomSnapshot | null>(null);
   const [connected, setConnected] = useState(true);
+  const [isStartingAuction, setIsStartingAuction] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayer | null>(null);
 
@@ -97,7 +97,13 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
 
   const emitAction = (event: string, payload?: unknown) => {
     const socket = getMultiplayerSocket();
+    if (event === "room:start") {
+      setIsStartingAuction(true);
+    }
     const cb = (res: { ok?: boolean; error?: string }) => {
+      if (event === "room:start") {
+        setIsStartingAuction(false);
+      }
       if (res && res.ok === false && res.error) {
         setError(res.error);
       } else {
@@ -267,7 +273,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
           </div>
         )}
 
-        {(snapshot.status === "WAITING" || snapshot.status === "STARTING") && (
+        {snapshot.status === "WAITING" && (
           <MultiplayerLobby
             snapshot={snapshot}
             currentUserId={creds.userId}
@@ -277,7 +283,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             onRemoveBot={(franchiseId) => emitAction("room:remove_bot", { franchiseId })}
             onAutoFillBots={() => emitAction("room:autofill_bots")}
             onKickParticipant={(targetUserId) => emitAction("room:kick", { targetUserId })}
-            onStartAuction={() => emitAction("room:start")}
+            onStartAuction={() => emitAction("room:enter_floor")}
             onLeaveRoom={() => {
               const socket = getMultiplayerSocket();
               socket.emit("room:leave", () => {
@@ -289,15 +295,18 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
           />
         )}
 
-        {(snapshot.status === "LIVE" || snapshot.status === "PAUSED") && (
+        {(snapshot.status === "STARTING" ||
+          snapshot.status === "LIVE" ||
+          snapshot.status === "PAUSED") && (
           <MultiplayerAuctionFloor
             snapshot={snapshot}
             currentUserId={creds.userId}
+            isStartingAuction={isStartingAuction}
+            onStartAuction={() => emitAction("room:start")}
             onBid={(requestId) => emitAction("room:bid", { requestId })}
             onWithdraw={() => emitAction("room:withdraw")}
             onPause={() => emitAction("room:pause")}
             onResume={() => emitAction("room:resume")}
-            onSetPace={(pace: SimulationPace) => emitAction("room:pace", { pace })}
             onRequestSkipSet={() => emitAction("room:skip_poll_request")}
             onVoteSkipSet={(pollId, vote) => emitAction("room:skip_poll_vote", { pollId, vote })}
             onSendChat={(message) => emitAction("room:chat", { message })}

@@ -28,22 +28,20 @@ const BID_RATE_LIMIT_MS = 160;
 
 const AVATARS = ["🏏", "⚡", "🔥", "👑", "🛡️", "🎯", "🏆", "🦁"];
 
-function getPhaseDurationMs(phase: AuctionStatePhase, pace: SimulationPace): number {
-  const mult = pace === "fast" ? 0.3 : 1;
+function getPhaseDurationMs(phase: AuctionStatePhase): number {
   switch (phase) {
     case "PLAYER_INTRODUCTION":
-      return Math.round(2200 * mult);
-    case "COUNTDOWN":
-      return Math.round(1500 * mult);
+      return 5000;
     case "OPEN_FOR_BIDDING":
+      return 20000;
     case "BID_UPDATE":
-      return Math.round(5000 * mult);
+      return 10000;
     case "GOING_ONCE":
-      return Math.round(3500 * mult);
+      return 5000;
     case "GOING_TWICE":
-      return Math.round(3500 * mult);
+      return 5000;
     case "FINAL_CALL":
-      return Math.round(3000 * mult);
+      return 5000;
     default:
       return 0;
   }
@@ -88,7 +86,7 @@ export class MultiplayerRoomManager {
     const stored = db.loadAllRooms();
     for (const room of stored) {
       // If a room was LIVE when server stopped, pause it safely for recovery
-      if (room.status === "LIVE" || room.status === "STARTING") {
+      if (room.status === "LIVE") {
         room.status = "PAUSED";
         db.saveRoom(room);
       }
@@ -586,7 +584,7 @@ export class MultiplayerRoomManager {
     canStart: boolean;
     reason: string | null;
   } {
-    if (room.status !== "WAITING") {
+    if (room.status !== "WAITING" && room.status !== "STARTING") {
       return { canStart: false, reason: "Auction already started" };
     }
     if (room.participants.length === 0) {
@@ -633,14 +631,17 @@ export class MultiplayerRoomManager {
     return { canStart: true, reason: null };
   }
 
-  startAuction(
+  enterAuctionFloor(
     roomId: string,
     hostUserId: string
   ): { ok: true } | { ok: false; error: string } {
     const room = this.rooms.get(roomId);
     if (!room) return { ok: false, error: "Room not found." };
     if (room.hostUserId !== hostUserId) {
-      return { ok: false, error: "Only the room host can start the auction." };
+      return { ok: false, error: "Only the room host can enter the auction floor." };
+    }
+    if (room.status !== "WAITING") {
+      return { ok: false, error: "Room has already entered the auction floor." };
     }
 
     const check = this.evaluateStartReadiness(room);
@@ -650,10 +651,12 @@ export class MultiplayerRoomManager {
 
     const queue = buildSetOrderedQueue(this.dataset.finalAuctionList);
     const firstPlayer = queue[0] ?? null;
-    const initLot = createInitialLotState(firstPlayer);
-    const dur = getPhaseDurationMs(initLot.phase, room.paceMode);
+    const initLot = {
+      ...createInitialLotState(firstPlayer),
+      phase: "READY" as AuctionStatePhase,
+    };
 
-    room.status = "LIVE";
+    room.status = "STARTING";
     room.auctionState = {
       round: "initial",
       queueIds: queue.map((p) => p.id),
@@ -662,21 +665,91 @@ export class MultiplayerRoomManager {
       unsoldIds: [],
       skippedIds: [],
       lot: initLot,
-      countdownMs: dur,
-      phaseDurationMs: dur,
-      feed: firstPlayer
-        ? [
-          {
-            id: crypto.randomUUID(),
-            type: "INTRO",
-            message: `SET ${firstPlayer.setNo} • ${firstPlayer.setCode}: ${firstPlayer.name} (${firstPlayer.role}) • Base ${formatCr(
-              firstPlayer.reservePriceCr
-            )}`,
-            timestamp: Date.now(),
-          },
-        ]
-        : [],
+      countdownMs: 0,
+      phaseDurationMs: 0,
+      feed: [],
     };
+
+    this.pushSystemChat(
+      room,
+      "All 10 franchises locked. Waiting for the host to start the auction."
+    );
+    this.persist(room);
+    this.emitRoomUpdate(room);
+    return { ok: true };
+  }
+
+  startAuction(
+    roomId: string,
+    hostUserId: string
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(roomId);
+    if (!room) return { ok: false, error: "Room not found." };
+    if (room.hostUserId !== hostUserId) {
+      return { ok: false, error: "Only the room host can start the auction." };
+    }
+    if (room.status !== "WAITING" && room.status !== "STARTING") {
+      return { ok: false, error: "Auction has already started." };
+    }
+
+    const check = this.evaluateStartReadiness(room);
+    if (!check.canStart) {
+      return { ok: false, error: check.reason || "Room is not ready to start." };
+    }
+
+    if (room.status === "STARTING" && room.auctionState && room.auctionState.queueIds.length > 0) {
+      const firstId = room.auctionState.queueIds[0];
+      const firstPlayer = firstId ? this.playerById.get(firstId) ?? null : null;
+      const initLot = createInitialLotState(firstPlayer);
+      const dur = getPhaseDurationMs(initLot.phase);
+
+      room.status = "LIVE";
+      room.auctionState.lot = initLot;
+      room.auctionState.countdownMs = dur;
+      room.auctionState.phaseDurationMs = dur;
+      room.auctionState.feed = firstPlayer
+        ? [
+            {
+              id: crypto.randomUUID(),
+              type: "INTRO",
+              message: `SET ${firstPlayer.setNo} • ${firstPlayer.setCode}: ${firstPlayer.name} (${firstPlayer.role}) • Base ${formatCr(
+                firstPlayer.reservePriceCr
+              )}`,
+              timestamp: Date.now(),
+            },
+          ]
+        : [];
+    } else {
+      const queue = buildSetOrderedQueue(this.dataset.finalAuctionList);
+      const firstPlayer = queue[0] ?? null;
+      const initLot = createInitialLotState(firstPlayer);
+      const dur = getPhaseDurationMs(initLot.phase);
+
+      room.status = "LIVE";
+      room.auctionState = {
+        round: "initial",
+        queueIds: queue.map((p) => p.id),
+        currentIndex: 0,
+        purchased: [],
+        unsoldIds: [],
+        skippedIds: [],
+        lot: initLot,
+        countdownMs: dur,
+        phaseDurationMs: dur,
+        feed: firstPlayer
+          ? [
+              {
+                id: crypto.randomUUID(),
+                type: "INTRO",
+                message: `SET ${firstPlayer.setNo} • ${firstPlayer.setCode}: ${firstPlayer.name} (${firstPlayer.role}) • Base ${formatCr(
+                  firstPlayer.reservePriceCr
+                )}`,
+                timestamp: Date.now(),
+              },
+            ]
+          : [],
+      };
+    }
 
     this.pushSystemChat(room, "Auction started! All 10 franchises locked.");
     this.persist(room);
@@ -972,25 +1045,6 @@ export class MultiplayerRoomManager {
     this.advanceToNextLot(room);
   }
 
-  setPaceMode(
-    roomId: string,
-    hostUserId: string,
-    pace: SimulationPace
-  ): { ok: true } | { ok: false; error: string } {
-    const room = this.rooms.get(roomId);
-    if (!room) return { ok: false, error: "Room not found." };
-    if (room.hostUserId !== hostUserId) {
-      return { ok: false, error: "Only the room host can change auction pace." };
-    }
-    if (pace !== "realistic" && pace !== "fast") {
-      return { ok: false, error: "Multiplayer supports realistic or fast pace." };
-    }
-    room.paceMode = pace;
-    this.persist(room);
-    this.emitRoomUpdate(room);
-    return { ok: true };
-  }
-
   placeBid(
     roomId: string,
     userId: string,
@@ -1079,10 +1133,10 @@ export class MultiplayerRoomManager {
       bidCount: lot.bidCount + 1,
     };
 
-    const dur = getPhaseDurationMs("BID_UPDATE", room.paceMode);
+    const dur = getPhaseDurationMs("BID_UPDATE");
     st.countdownMs = dur;
     st.phaseDurationMs = dur;
-    this.aiCheckCountdown.set(room.roomId, room.paceMode === "fast" ? 300 : 1000);
+    this.aiCheckCountdown.set(room.roomId, 1000);
 
     st.feed = [
       {
@@ -1233,31 +1287,22 @@ export class MultiplayerRoomManager {
       (lot.phase === "OPEN_FOR_BIDDING" || lot.phase === "BID_UPDATE") &&
       (this.aiCheckCountdown.get(roomId) ?? 0) === 0 &&
       st.countdownMs > 0 &&
-      st.countdownMs <= st.phaseDurationMs - (room.paceMode === "fast" ? 250 : 800)
+      st.countdownMs <= st.phaseDurationMs - 800
     ) {
       const bidPlaced = this.runBotStep(room, false);
       if (!bidPlaced) {
-        this.aiCheckCountdown.set(roomId, room.paceMode === "fast" ? 350 : 1100);
+        this.aiCheckCountdown.set(roomId, 1100);
       }
       return;
     }
 
     if (st.countdownMs > 0) return;
 
-    if (lot.phase === "PLAYER_INTRODUCTION") {
-      const dur = getPhaseDurationMs("COUNTDOWN", room.paceMode);
+    if (lot.phase === "PLAYER_INTRODUCTION" || lot.phase === "COUNTDOWN") {
+      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
-      st.lot = { ...lot, phase: "COUNTDOWN" };
-      this.emitRoomUpdate(room);
-      return;
-    }
-
-    if (lot.phase === "COUNTDOWN") {
-      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING", room.paceMode);
-      st.countdownMs = dur;
-      st.phaseDurationMs = dur;
-      this.aiCheckCountdown.set(roomId, room.paceMode === "fast" ? 200 : 750);
+      this.aiCheckCountdown.set(roomId, 750);
       st.lot = { ...lot, phase: "OPEN_FOR_BIDDING" };
       this.emitRoomUpdate(room);
       return;
@@ -1271,7 +1316,7 @@ export class MultiplayerRoomManager {
     if (lot.phase === "GOING_ONCE") {
       const lateBid = this.runBotStep(room, false);
       if (lateBid) return;
-      const dur = getPhaseDurationMs("GOING_TWICE", room.paceMode);
+      const dur = getPhaseDurationMs("GOING_TWICE");
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
       st.lot = { ...lot, phase: "GOING_TWICE" };
@@ -1292,7 +1337,7 @@ export class MultiplayerRoomManager {
     if (lot.phase === "GOING_TWICE") {
       const lastBid = this.runBotStep(room, false);
       if (lastBid) return;
-      const dur = getPhaseDurationMs("FINAL_CALL", room.paceMode);
+      const dur = getPhaseDurationMs("FINAL_CALL");
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
       st.lot = { ...lot, phase: "FINAL_CALL" };
@@ -1393,13 +1438,12 @@ export class MultiplayerRoomManager {
             ),
             withdrawnReasons: { ...st.lot.withdrawnReasons, ...newReasons },
           };
-          const dur = getPhaseDurationMs("BID_UPDATE", room.paceMode);
+          const dur = getPhaseDurationMs("BID_UPDATE");
           st.countdownMs = dur;
           st.phaseDurationMs = dur;
-          const mult = room.paceMode === "fast" ? 0.25 : 1;
           this.aiCheckCountdown.set(
             room.roomId,
-            Math.max(250, Math.round(res.winningBid.delayMs * 0.5 * mult))
+            Math.max(250, Math.round(res.winningBid.delayMs * 0.5))
           );
           st.feed = [
             {
@@ -1423,7 +1467,21 @@ export class MultiplayerRoomManager {
     }
 
     if (advanceOnNoBid) {
-      const dur = getPhaseDurationMs("GOING_ONCE", room.paceMode);
+      if (!st.lot.leaderTeamId) {
+        st.lot = {
+          ...st.lot,
+          withdrawnTeams: Array.from(
+            new Set([
+              ...st.lot.withdrawnTeams,
+              ...res.newlyWithdrawn.map((w) => w.teamId),
+            ])
+          ),
+          withdrawnReasons: { ...st.lot.withdrawnReasons, ...newReasons },
+        };
+        this.finalizeCurrentLot(room);
+        return false;
+      }
+      const dur = getPhaseDurationMs("GOING_ONCE");
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
       st.lot = {
@@ -1491,7 +1549,7 @@ export class MultiplayerRoomManager {
           currentBidCr: null,
           withdrawnTeams: Array.from(new Set([...st.lot.withdrawnTeams, winTeam])),
         };
-        const dur = getPhaseDurationMs("OPEN_FOR_BIDDING", room.paceMode);
+        const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
         st.countdownMs = dur;
         st.phaseDurationMs = dur;
         this.emitRoomUpdate(room);
@@ -1500,7 +1558,7 @@ export class MultiplayerRoomManager {
 
       st.purchased = commit.purchasedPlayers;
       st.lot = { ...st.lot, phase: "SOLD", resolved: true };
-      st.countdownMs = room.paceMode === "fast" ? 500 : 1500;
+      st.countdownMs = 1500;
       st.phaseDurationMs = st.countdownMs;
       st.feed = [
         {
@@ -1522,7 +1580,7 @@ export class MultiplayerRoomManager {
         ? st.unsoldIds
         : [...st.unsoldIds, player.id];
       st.lot = { ...st.lot, phase: "UNSOLD", resolved: true };
-      st.countdownMs = room.paceMode === "fast" ? 500 : 1500;
+      st.countdownMs = 1500;
       st.phaseDurationMs = st.countdownMs;
       st.feed = [
         {
@@ -1548,7 +1606,7 @@ export class MultiplayerRoomManager {
       st.currentIndex = nextIdx;
       const nextPlayer = this.playerById.get(st.queueIds[nextIdx]) ?? null;
       const initLot = createInitialLotState(nextPlayer);
-      const dur = getPhaseDurationMs(initLot.phase, room.paceMode);
+      const dur = getPhaseDurationMs(initLot.phase);
       st.lot = initLot;
       st.countdownMs = dur;
       st.phaseDurationMs = dur;
@@ -1582,7 +1640,7 @@ export class MultiplayerRoomManager {
       st.currentIndex = 0;
       const firstAccel = accelQueue[0] ?? null;
       const initLot = createInitialLotState(firstAccel);
-      const dur = getPhaseDurationMs(initLot.phase, room.paceMode);
+      const dur = getPhaseDurationMs(initLot.phase);
       st.lot = initLot;
       st.countdownMs = dur;
       st.phaseDurationMs = dur;

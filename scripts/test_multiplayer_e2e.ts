@@ -94,6 +94,11 @@ async function runTests() {
       ack?.(manager.autoFillBots(boundRoomId, boundUserId));
     });
 
+    socket.on("room:enter_floor", (ack) => {
+      if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
+      ack?.(manager.enterAuctionFloor(boundRoomId, boundUserId));
+    });
+
     socket.on("room:start", (ack) => {
       if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
       ack?.(manager.startAuction(boundRoomId, boundUserId));
@@ -117,11 +122,6 @@ async function runTests() {
     socket.on("room:skip_poll_vote", (p: { pollId: string; vote: "SKIP" | "CONTINUE" }, ack) => {
       if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
       ack?.(manager.castSkipVote(boundRoomId, boundUserId, p?.pollId || "", p?.vote));
-    });
-
-    socket.on("room:pace", (p: { pace: "realistic" | "fast" }, ack) => {
-      if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
-      ack?.(manager.setPaceMode(boundRoomId, boundUserId, p.pace));
     });
 
     socket.on("room:bid", (p: { requestId?: string }, ack) => {
@@ -230,13 +230,42 @@ async function runTests() {
       assert.equal(rdy.ok, true);
     }
 
-    // Set fast pace & start auction
-    await emitAck(c0, "room:pace", { pace: "fast" });
+    // Verify speed selection is completely removed
+    assert.equal("setPaceMode" in manager, false, "Speed selection removed from MultiplayerRoomManager");
+
+    // Non-host cannot enter floor or start auction
+    const nonHostEnter = await emitAck<{ ok: boolean }>(clients[1], "room:enter_floor");
+    assert.equal(nonHostEnter.ok, false, "Non-host cannot enter auction floor");
+
+    // Host enters auction floor -> STARTING state (does not auto-start timer)
+    const enterRes = await emitAck<{ ok: boolean }>(c0, "room:enter_floor");
+    assert.equal(enterRes.ok, true, "Host enters auction floor in STARTING state");
+    const startingSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(startingSnap.status, "STARTING", "Room stays in STARTING until host clicks Start Auction");
+    assert.equal(startingSnap.lot.phase, "READY", "Timer not running before Start Auction");
+    const skipWhileStarting = await emitAck<{ ok: boolean }>(clients[1], "room:skip_poll_request");
+    assert.equal(skipWhileStarting.ok, false, "Skip This Set unavailable before auction starts");
+
+    // Non-host cannot start auction
+    const nonHostStart = await emitAck<{ ok: boolean }>(clients[1], "room:start");
+    assert.equal(nonHostStart.ok, false, "Non-host cannot start auction");
+
+    // Host starts auction & duplicate start is rejected
     const startRes = await emitAck<{ ok: boolean }>(c0, "room:start");
     assert.equal(startRes.ok, true, "11. Start succeeds when all 8 ready + 2 bots = 10");
+    const dupStart = await emitAck<{ ok: boolean }>(c0, "room:start");
+    assert.equal(dupStart.ok, false, "Duplicate start request rejected");
 
-    // Wait for bidding to open on first player
-    await new Promise((r) => setTimeout(r, 1350));
+    // Verify 5000ms Player Announcement duration
+    const introSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(introSnap.phaseDurationMs, 5000, "Player announcement duration is 5 seconds");
+
+    // Wait for bidding to open on first player (PLAYER_INTRODUCTION 5000ms -> OPEN_FOR_BIDDING 20000ms)
+    await new Promise((r) => setTimeout(r, 5800));
+
+    const openSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(openSnap.lot.phase, "OPEN_FOR_BIDDING", "Transitions directly from 5s intro to OPEN_FOR_BIDDING");
+    assert.equal(openSnap.phaseDurationMs, 20000, "Initial bidding period is 20 seconds");
 
     // 12 & 19. Human bids synchronize & simultaneous bid requests are serialized safely
     const [b0, b1] = await Promise.all([
@@ -256,22 +285,35 @@ async function runTests() {
       );
     }
 
-    // Verify all clients received synchronized state
+    // Verify all clients received synchronized state & 10s post-bid timer
     const snapA = manager.getRoomByCodeOrId(roomId)!;
     assert.equal(snapA.status, "LIVE");
     assert.ok(snapA.lot.currentBidCr !== null, "12. Bid reflected in authoritative state");
+    assert.equal(snapA.lot.phase, "BID_UPDATE", "Accepted bid transitions to BID_UPDATE");
+    assert.equal(snapA.phaseDurationMs, 10000, "Waiting period after accepted bid is 10 seconds");
 
-    // 18. Pause & Resume across all participants
+    // 18. Pause & Resume across all participants (preserves exact remaining time)
     const nonHostPause = await emitAck<{ ok: boolean }>(clients[1], "room:pause");
     assert.equal(nonHostPause.ok, false, "Non-host cannot pause auction");
     const hostPause = await emitAck<{ ok: boolean }>(c0, "room:pause");
     assert.equal(hostPause.ok, true, "18. Host pauses auction");
+    const pausedCountdown = manager.getRoomByCodeOrId(roomId)!.countdownMs;
+    await new Promise((r) => setTimeout(r, 300));
+    assert.equal(
+      manager.getRoomByCodeOrId(roomId)!.countdownMs,
+      pausedCountdown,
+      "18b. Paused timer stays frozen"
+    );
     const bidWhilePaused = await emitAck<{ ok: boolean }>(clients[2], "room:bid", {
       requestId: "req-paused",
     });
     assert.equal(bidWhilePaused.ok, false, "18. Bids rejected while paused");
     const hostResume = await emitAck<{ ok: boolean }>(c0, "room:resume");
     assert.equal(hostResume.ok, true, "18. Host resumes auction");
+    assert.ok(
+      manager.getRoomByCodeOrId(roomId)!.countdownMs <= pausedCountdown,
+      "18c. Resume continues from exact remaining time without resetting"
+    );
 
     // 20 & 21. Disconnection, Host Migration & Reconnection
     c0.disconnect();

@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   Clock,
   Gavel,
-  Gauge,
   Layers,
   Pause,
   Play,
@@ -18,7 +17,7 @@ import {
 } from "lucide-react";
 import { canFranchiseBid, formatCr, getNextBidAmount } from "@/lib/auction-engine";
 import { playBidSound, playGavelSound } from "@/lib/ai/sound";
-import type { AuctionStatePhase, FranchiseLotStatus, SimulationPace } from "@/lib/ai/state-machine";
+import type { AuctionStatePhase, FranchiseLotStatus } from "@/lib/ai/state-machine";
 import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
 import { FloatingRoomChat } from "./FloatingRoomChat";
@@ -26,11 +25,12 @@ import { FloatingRoomChat } from "./FloatingRoomChat";
 interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
+  isStartingAuction?: boolean;
+  onStartAuction: () => void;
   onBid: (requestId: string) => void;
   onWithdraw: () => void;
   onPause: () => void;
   onResume: () => void;
-  onSetPace: (pace: SimulationPace) => void;
   onRequestSkipSet: () => void;
   onVoteSkipSet: (pollId: string, vote: "SKIP" | "CONTINUE") => void;
   onSendChat: (message: string) => void;
@@ -41,9 +41,9 @@ const PHASE_BADGE: Record<AuctionStatePhase, { label: string; cls: string }> = {
   READY: { label: "READY", cls: "bg-slate-800 text-slate-300 border-slate-700" },
   PLAYER_INTRODUCTION: { label: "PLAYER INTRO", cls: "bg-sky-500/20 text-sky-300 border-sky-500/40" },
   COUNTDOWN: { label: "COUNTDOWN", cls: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40" },
-  OPEN_FOR_BIDDING: { label: "OPEN FOR BIDDING", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
+  OPEN_FOR_BIDDING: { label: "BIDDING OPEN", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
   BID_PROCESSING: { label: "BID PROCESSING", cls: "bg-amber-500/20 text-amber-300 border-amber-500/40" },
-  BID_UPDATE: { label: "BID ACCEPTED", cls: "bg-amber-500/25 text-amber-300 border-amber-500/50" },
+  BID_UPDATE: { label: "BIDDING OPEN", cls: "bg-amber-500/25 text-amber-300 border-amber-500/50" },
   GOING_ONCE: { label: "GOING ONCE", cls: "bg-orange-500/25 text-orange-300 border-orange-500/50" },
   GOING_TWICE: { label: "GOING TWICE", cls: "bg-rose-500/25 text-rose-300 border-rose-500/50" },
   FINAL_CALL: { label: "FINAL CALL", cls: "bg-rose-600/30 text-rose-200 border-rose-500 animate-pulse" },
@@ -71,11 +71,12 @@ function formatTime(ts: number): string {
 export function MultiplayerAuctionFloor({
   snapshot,
   currentUserId,
+  isStartingAuction = false,
+  onStartAuction,
   onBid,
   onWithdraw,
   onPause,
   onResume,
-  onSetPace,
   onRequestSkipSet,
   onVoteSkipSet,
   onSendChat,
@@ -91,6 +92,7 @@ export function MultiplayerAuctionFloor({
   const userTeamId = me?.franchiseId || "";
   const userState = userTeamId ? snapshot.runtimeMap[userTeamId] : null;
   const isHost = snapshot.hostUserId === currentUserId;
+  const isWaitingToStart = snapshot.status === "WAITING" || snapshot.status === "STARTING";
   const isPaused = snapshot.status === "PAUSED";
   const currentPlayer = snapshot.currentPlayer;
   const lot = snapshot.lot;
@@ -122,6 +124,7 @@ export function MultiplayerAuctionFloor({
     : 0;
 
   const userValidation = (() => {
+    if (isWaitingToStart) return { allowed: false, reason: "Waiting for host to start the auction" };
     if (isPaused) return { allowed: false, reason: "Auction paused by host" };
     if (!currentPlayer || !userState || lot.resolved) {
       return { allowed: false, reason: "Lot closed" };
@@ -171,9 +174,9 @@ export function MultiplayerAuctionFloor({
   const countdownPct =
     snapshot.phaseDurationMs > 0
       ? Math.max(
-          0,
-          Math.min(100, (effectiveCountdownMs / snapshot.phaseDurationMs) * 100)
-        )
+        0,
+        Math.min(100, (effectiveCountdownMs / snapshot.phaseDurationMs) * 100)
+      )
       : 0;
 
   const poll = snapshot.skipPoll ?? null;
@@ -222,76 +225,86 @@ export function MultiplayerAuctionFloor({
           </span>
 
           <span
-            className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${isPaused
-              ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
-              : phaseBadge.cls
-              }`}
+            className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${
+              isWaitingToStart
+                ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+                : isPaused
+                ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
+                : phaseBadge.cls
+            }`}
           >
-            {isPaused ? "PAUSED" : phaseBadge.label}
+            {isWaitingToStart ? "WAITING TO START" : isPaused ? "PAUSED" : phaseBadge.label}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {isHost && (
-            <>
+          {isWaitingToStart ? (
+            isHost ? (
               <button
-                onClick={isPaused ? onResume : onPause}
-                className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${isPaused
-                  ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                  : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                  }`}
+                onClick={onStartAuction}
+                disabled={isStartingAuction || !snapshot.canStart}
+                className="inline-flex items-center gap-1.5 bg-emerald-400 px-3.5 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
               >
-                {isPaused ? (
-                  <>
-                    <Play className="h-3 w-3" />
-                    Resume Auction
-                  </>
-                ) : (
-                  <>
-                    <Pause className="h-3 w-3" />
-                    Pause Auction
-                  </>
-                )}
+                <Play className="h-3.5 w-3.5" />
+                {isStartingAuction ? "Starting..." : "Start Auction"}
               </button>
+            ) : (
+              <span className="border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-200">
+                Waiting for the host to start the auction
+              </span>
+            )
+          ) : (
+            <>
+              {isHost && (
+                <button
+                  onClick={isPaused ? onResume : onPause}
+                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${isPaused
+                    ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                    : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                    }`}
+                >
+                  {isPaused ? (
+                    <>
+                      <Play className="h-3 w-3" />
+                      Resume Auction
+                    </>
+                  ) : (
+                    <>
+                      <Pause className="h-3 w-3" />
+                      Pause Auction
+                    </>
+                  )}
+                </button>
+              )}
+
+              {me && currentPlayer && (
+                <button
+                  onClick={onRequestSkipSet}
+                  disabled={poll?.status === "ACTIVE"}
+                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${poll?.status === "ACTIVE"
+                    ? "cursor-not-allowed border-amber-500/30 bg-amber-500/10 text-amber-300/60"
+                    : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                    }`}
+                  title="Start a room-wide majority vote to skip the current set"
+                >
+                  <SkipForward className="h-3 w-3" />
+                  {poll?.status === "ACTIVE" ? "Skip Vote Active" : "Skip This Set"}
+                </button>
+              )}
 
               <button
-                onClick={() =>
-                  onSetPace(snapshot.paceMode === "realistic" ? "fast" : "realistic")
-                }
-                className="inline-flex items-center gap-1 border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
+                onClick={() => setSoundEnabled((s) => !s)}
+                className="border border-slate-700 bg-slate-800/90 p-1.5 text-slate-200 hover:bg-slate-700"
+                title="Toggle sound"
               >
-                <Gauge className="h-3 w-3 text-sky-400" />
-                {snapshot.paceMode === "realistic" ? "Realistic" : "Fast"}
+                {soundEnabled ? (
+                  <Volume2 className="h-3 w-3 text-emerald-400" />
+                ) : (
+                  <VolumeX className="h-3 w-3 text-slate-500" />
+                )}
               </button>
             </>
           )}
-
-          {me && currentPlayer && (
-            <button
-              onClick={onRequestSkipSet}
-              disabled={poll?.status === "ACTIVE"}
-              className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${poll?.status === "ACTIVE"
-                ? "cursor-not-allowed border-amber-500/30 bg-amber-500/10 text-amber-300/60"
-                : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                }`}
-              title="Start a room-wide majority vote to skip the current set"
-            >
-              <SkipForward className="h-3 w-3" />
-              {poll?.status === "ACTIVE" ? "Skip Vote Active" : "Skip This Set"}
-            </button>
-          )}
-
-          <button
-            onClick={() => setSoundEnabled((s) => !s)}
-            className="border border-slate-700 bg-slate-800/90 p-1.5 text-slate-200 hover:bg-slate-700"
-            title="Toggle sound"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3 w-3 text-emerald-400" />
-            ) : (
-              <VolumeX className="h-3 w-3 text-slate-500" />
-            )}
-          </button>
         </div>
       </div>
 
@@ -423,12 +436,11 @@ export function MultiplayerAuctionFloor({
               {!lot.resolved && snapshot.phaseDurationMs > 0 && (
                 <div className="h-1 w-full bg-slate-900">
                   <div
-                    className={`h-full transition-[width] duration-75 ease-linear ${
-                      isPaused
-                        ? "bg-amber-500/50"
-                        : lot.phase === "GOING_ONCE" ||
-                          lot.phase === "GOING_TWICE" ||
-                          lot.phase === "FINAL_CALL"
+                    className={`h-full transition-[width] duration-75 ease-linear ${isPaused
+                      ? "bg-amber-500/50"
+                      : lot.phase === "GOING_ONCE" ||
+                        lot.phase === "GOING_TWICE" ||
+                        lot.phase === "FINAL_CALL"
                         ? "bg-rose-500"
                         : "bg-amber-400"
                       }`}
@@ -558,6 +570,42 @@ export function MultiplayerAuctionFloor({
                       )}
                     </div>
                   </div>
+
+                  {!isWaitingToStart &&
+                    (lot.phase === "GOING_ONCE" ||
+                      lot.phase === "GOING_TWICE" ||
+                      lot.phase === "FINAL_CALL" ||
+                      lot.phase === "SOLD" ||
+                      lot.phase === "UNSOLD") && (
+                      <div
+                        className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${
+                          lot.phase === "SOLD"
+                            ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                            : lot.phase === "UNSOLD"
+                            ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
+                            : lot.phase === "FINAL_CALL"
+                            ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
+                            : lot.phase === "GOING_TWICE"
+                            ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                            : "border-orange-500/50 bg-orange-500/15 text-orange-200"
+                        }`}
+                      >
+                        <span>
+                          {lot.phase === "GOING_ONCE"
+                            ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                            : lot.phase === "GOING_TWICE"
+                            ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                            : lot.phase === "FINAL_CALL"
+                            ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
+                            : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
+                            ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
+                            : "UNSOLD"}
+                        </span>
+                        {!lot.resolved && (
+                          <span className="font-mono tabular-nums">{countdownSec}s</span>
+                        )}
+                      </div>
+                    )}
                 </div>
               </div>
 

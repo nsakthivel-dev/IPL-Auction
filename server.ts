@@ -188,6 +188,15 @@ app.prepare().then(() => {
       }
     );
 
+    socket.on("room:enter_floor", (ack?: (res: unknown) => void) => {
+      const auth = requireAuth();
+      if (!auth) {
+        ack?.({ ok: false, error: "Unauthorized." });
+        return;
+      }
+      ack?.(manager.enterAuctionFloor(auth.roomId, auth.userId));
+    });
+
     socket.on("room:start", (ack?: (res: unknown) => void) => {
       const auth = requireAuth();
       if (!auth) {
@@ -235,18 +244,6 @@ app.prepare().then(() => {
         ack?.(
           manager.castSkipVote(auth.roomId, auth.userId, payload?.pollId || "", payload?.vote)
         );
-      }
-    );
-
-    socket.on(
-      "room:pace",
-      (payload: { pace: SimulationPace }, ack?: (res: unknown) => void) => {
-        const auth = requireAuth();
-        if (!auth) {
-          ack?.({ ok: false, error: "Unauthorized." });
-          return;
-        }
-        ack?.(manager.setPaceMode(auth.roomId, auth.userId, payload?.pace));
       }
     );
 

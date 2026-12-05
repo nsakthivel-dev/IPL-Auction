@@ -15,8 +15,6 @@ import {
   Volume2,
   VolumeX,
   Timer,
-  Gauge,
-  StepForward,
   Clock,
   ArrowRight,
   Layers,
@@ -42,7 +40,6 @@ import {
   type AuctionStatePhase,
   type FranchiseLotStatus,
   type LotMachineState,
-  type SimulationPace,
 } from "@/lib/ai/state-machine";
 import type {
   AuctionPlayer,
@@ -83,9 +80,9 @@ const PHASE_BADGE: Record<AuctionStatePhase, { label: string; cls: string }> = {
   READY: { label: "READY", cls: "bg-slate-800 text-slate-300 border-slate-700" },
   PLAYER_INTRODUCTION: { label: "PLAYER INTRO", cls: "bg-sky-500/20 text-sky-300 border-sky-500/40" },
   COUNTDOWN: { label: "COUNTDOWN", cls: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40" },
-  OPEN_FOR_BIDDING: { label: "OPEN FOR BIDDING", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
+  OPEN_FOR_BIDDING: { label: "BIDDING OPEN", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
   BID_PROCESSING: { label: "BID PROCESSING", cls: "bg-amber-500/20 text-amber-300 border-amber-500/40" },
-  BID_UPDATE: { label: "BID ACCEPTED", cls: "bg-amber-500/25 text-amber-300 border-amber-500/50" },
+  BID_UPDATE: { label: "BIDDING OPEN", cls: "bg-amber-500/25 text-amber-300 border-amber-500/50" },
   GOING_ONCE: { label: "GOING ONCE", cls: "bg-orange-500/25 text-orange-300 border-orange-500/50" },
   GOING_TWICE: { label: "GOING TWICE", cls: "bg-rose-500/25 text-rose-300 border-rose-500/50" },
   FINAL_CALL: { label: "FINAL CALL", cls: "bg-rose-600/30 text-rose-200 border-rose-500 animate-pulse" },
@@ -107,22 +104,20 @@ function formatTime(ts: number): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-function getPhaseDurationMs(phase: AuctionStatePhase, pace: SimulationPace): number {
-  const mult = pace === "fast" ? 0.3 : 1;
+function getPhaseDurationMs(phase: AuctionStatePhase): number {
   switch (phase) {
     case "PLAYER_INTRODUCTION":
-      return Math.round(1600 * mult);
-    case "COUNTDOWN":
-      return Math.round(1000 * mult);
+      return 5000;
     case "OPEN_FOR_BIDDING":
+      return 20000;
     case "BID_UPDATE":
-      return Math.round(3000 * mult);
+      return 10000;
     case "GOING_ONCE":
-      return Math.round(2000 * mult);
+      return 5000;
     case "GOING_TWICE":
-      return Math.round(2000 * mult);
+      return 5000;
     case "FINAL_CALL":
-      return Math.round(1600 * mult);
+      return 5000;
     default:
       return 0;
   }
@@ -182,7 +177,6 @@ export function AuctionFloor({
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.isPaused : false
   );
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [paceMode, setPaceMode] = useState<SimulationPace>("realistic");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [auctionCompletedEarly, setAuctionCompletedEarly] = useState(false);
   const [countdownMs, setCountdownMs] = useState<number>(() =>
@@ -236,7 +230,7 @@ export function AuctionFloor({
       return;
     }
     const initLot = createInitialLotState(currentPlayer);
-    const dur = getPhaseDurationMs(initLot.phase, paceMode);
+    const dur = getPhaseDurationMs(initLot.phase);
     setLot(initLot);
     setCountdownMs(dur);
     setPhaseDurationMs(dur);
@@ -347,7 +341,7 @@ export function AuctionFloor({
             teamId: winTeam,
             message: `${winTeam} ineligible for purchase (${check.reason})`,
           });
-          const dur = getPhaseDurationMs("OPEN_FOR_BIDDING", paceMode);
+          const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
           setCountdownMs(dur);
           setPhaseDurationMs(dur);
           setLot((prev) => ({
@@ -387,18 +381,17 @@ export function AuctionFloor({
         onPlayerUnsold(finalLot.player);
       }
     },
-    [runtimeMap, soundEnabled, paceMode, appendFeed, onPlayerSold, onPlayerUnsold]
+    [runtimeMap, soundEnabled, appendFeed, onPlayerSold, onPlayerUnsold]
   );
 
-  // Auto-advance after SOLD / UNSOLD in realistic/fast mode (manual mode waits for NEXT PLAYER)
+  // Auto-advance after SOLD / UNSOLD
   useEffect(() => {
-    if (!auctionStarted || isPaused || !lot.resolved || paceMode === "manual") return;
-    const delay = paceMode === "fast" ? 550 : 1800;
+    if (!auctionStarted || isPaused || !lot.resolved) return;
     const t = setTimeout(() => {
       onAdvanceLot();
-    }, delay);
+    }, 1800);
     return () => clearTimeout(t);
-  }, [auctionStarted, isPaused, lot.resolved, paceMode, onAdvanceLot]);
+  }, [auctionStarted, isPaused, lot.resolved, onAdvanceLot]);
 
   const runAiStep = useCallback(
     (advanceOnNoBid = true): boolean => {
@@ -441,11 +434,10 @@ export function AuctionFloor({
             amountCr
           )}`,
         });
-        const dur = getPhaseDurationMs("BID_UPDATE", paceMode);
+        const dur = getPhaseDurationMs("BID_UPDATE");
         setCountdownMs(dur);
         setPhaseDurationMs(dur);
-        const mult = paceMode === "fast" ? 0.25 : 1;
-        setAiNextCheckMs(Math.max(250, Math.round(res.winningBid.delayMs * 0.55 * mult)));
+        setAiNextCheckMs(Math.max(250, Math.round(res.winningBid.delayMs * 0.55)));
         setLot((prev) => ({
           ...prev,
           phase: "BID_UPDATE",
@@ -462,12 +454,23 @@ export function AuctionFloor({
       }
 
       if (advanceOnNoBid) {
+        if (!lot.leaderTeamId) {
+          const nextLot = {
+            ...lot,
+            withdrawnTeams: Array.from(
+              new Set([...lot.withdrawnTeams, ...res.newlyWithdrawn.map((w) => w.teamId)])
+            ),
+            withdrawnReasons: { ...lot.withdrawnReasons, ...newReasons },
+          };
+          finalizeLot(nextLot);
+          return false;
+        }
         appendFeed({
           type: "GOING_ONCE",
           teamId: lot.leaderTeamId ?? undefined,
           message: `Going once${lot.leaderTeamId ? ` to ${lot.leaderTeamId}` : ""}...`,
         });
-        const dur = getPhaseDurationMs("GOING_ONCE", paceMode);
+        const dur = getPhaseDurationMs("GOING_ONCE");
         setCountdownMs(dur);
         setPhaseDurationMs(dur);
         setLot((prev) => ({
@@ -499,22 +502,14 @@ export function AuctionFloor({
       statsMap,
       analysesCache,
       soundEnabled,
-      paceMode,
       appendFeed,
+      finalizeLot,
     ]
   );
 
   // Live 100ms countdown & state-machine ticker (freezes completely when paused or before start)
   useEffect(() => {
     if (!auctionStarted || !currentPlayer || isPaused || lot.resolved) return;
-
-    if (
-      paceMode === "manual" &&
-      lot.phase !== "PLAYER_INTRODUCTION" &&
-      lot.phase !== "COUNTDOWN"
-    ) {
-      return;
-    }
 
     const tick = setInterval(() => {
       setCountdownMs((prev) => {
@@ -525,49 +520,33 @@ export function AuctionFloor({
     }, 100);
 
     return () => clearInterval(tick);
-  }, [auctionStarted, currentPlayer, isPaused, lot.resolved, lot.phase, paceMode]);
+  }, [auctionStarted, currentPlayer, isPaused, lot.resolved, lot.phase]);
 
   // Handle AI check during bidding & phase transitions when countdown reaches 0
   useEffect(() => {
     if (!auctionStarted || !currentPlayer || isPaused || lot.resolved) return;
-
-    if (
-      paceMode === "manual" &&
-      lot.phase !== "PLAYER_INTRODUCTION" &&
-      lot.phase !== "COUNTDOWN"
-    ) {
-      return;
-    }
 
     // Periodic varied AI check during OPEN_FOR_BIDDING / BID_UPDATE
     if (
       (lot.phase === "OPEN_FOR_BIDDING" || lot.phase === "BID_UPDATE") &&
       aiNextCheckMs === 0 &&
       countdownMs > 0 &&
-      countdownMs <= phaseDurationMs - (paceMode === "fast" ? 250 : 900)
+      countdownMs <= phaseDurationMs - 900
     ) {
       const bidPlaced = runAiStep(false);
       if (!bidPlaced) {
-        setAiNextCheckMs(paceMode === "fast" ? 400 : 1200);
+        setAiNextCheckMs(1200);
       }
       return;
     }
 
     if (countdownMs > 0) return;
 
-    if (lot.phase === "PLAYER_INTRODUCTION") {
-      const dur = getPhaseDurationMs("COUNTDOWN", paceMode);
+    if (lot.phase === "PLAYER_INTRODUCTION" || lot.phase === "COUNTDOWN") {
+      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
       setCountdownMs(dur);
       setPhaseDurationMs(dur);
-      setLot((prev) => ({ ...prev, phase: "COUNTDOWN" }));
-      return;
-    }
-
-    if (lot.phase === "COUNTDOWN") {
-      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING", paceMode);
-      setCountdownMs(dur);
-      setPhaseDurationMs(dur);
-      setAiNextCheckMs(paceMode === "fast" ? 200 : 800);
+      setAiNextCheckMs(800);
       setLot((prev) => ({ ...prev, phase: "OPEN_FOR_BIDDING" }));
       return;
     }
@@ -586,7 +565,7 @@ export function AuctionFloor({
         teamId: lot.leaderTeamId ?? undefined,
         message: `Going twice${lot.leaderTeamId ? ` to ${lot.leaderTeamId}` : ""}...`,
       });
-      const dur = getPhaseDurationMs("GOING_TWICE", paceMode);
+      const dur = getPhaseDurationMs("GOING_TWICE");
       setCountdownMs(dur);
       setPhaseDurationMs(dur);
       setLot((prev) => ({ ...prev, phase: "GOING_TWICE" }));
@@ -604,7 +583,7 @@ export function AuctionFloor({
           lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
         }...`,
       });
-      const dur = getPhaseDurationMs("FINAL_CALL", paceMode);
+      const dur = getPhaseDurationMs("FINAL_CALL");
       setCountdownMs(dur);
       setPhaseDurationMs(dur);
       setLot((prev) => ({ ...prev, phase: "FINAL_CALL" }));
@@ -618,7 +597,6 @@ export function AuctionFloor({
     auctionStarted,
     currentPlayer,
     isPaused,
-    paceMode,
     lot,
     countdownMs,
     phaseDurationMs,
@@ -647,10 +625,10 @@ export function AuctionFloor({
         res.amountCr
       )}`,
     });
-    const dur = getPhaseDurationMs("BID_UPDATE", paceMode);
+    const dur = getPhaseDurationMs("BID_UPDATE");
     setCountdownMs(dur);
     setPhaseDurationMs(dur);
-    setAiNextCheckMs(paceMode === "fast" ? 300 : 1100);
+    setAiNextCheckMs(1100);
     setLot(res.nextLot);
   };
 
@@ -687,8 +665,7 @@ export function AuctionFloor({
     (lot.phase === "GOING_ONCE" ||
       lot.phase === "GOING_TWICE" ||
       lot.phase === "FINAL_CALL" ||
-      allRivalsOutOrIneligible ||
-      paceMode === "manual");
+      allRivalsOutOrIneligible);
 
   const handleHammerLot = () => {
     if (!canHammerLot) return;
@@ -867,29 +844,6 @@ export function AuctionFloor({
                 </button>
 
                 <button
-                  onClick={() =>
-                    setPaceMode((m) =>
-                      m === "realistic" ? "fast" : m === "fast" ? "manual" : "realistic"
-                    )
-                  }
-                  className="inline-flex items-center gap-1 border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700"
-                >
-                  <Gauge className="h-3 w-3 text-sky-400" />
-                  {paceMode === "realistic" ? "Realistic" : paceMode === "fast" ? "Fast" : "Manual"}
-                </button>
-
-                {paceMode === "manual" && !lot.resolved && (
-                  <button
-                    onClick={() => runAiStep(true)}
-                    disabled={isPaused}
-                    className="inline-flex items-center gap-1 border border-sky-500/40 bg-sky-500/15 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/25 disabled:opacity-40"
-                  >
-                    <StepForward className="h-3 w-3" />
-                    Step AI
-                  </button>
-                )}
-
-                <button
                   onClick={() => handleBatchSimulate(10)}
                   disabled={isPaused}
                   className="inline-flex items-center gap-1 border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
@@ -957,6 +911,42 @@ export function AuctionFloor({
                     <div className="mt-0.5 text-xs text-slate-400">
                       Squad {userState?.totalPlayers}/25 • {userState?.overseasSlots} Overseas Slots Open
                     </div>
+
+                    {auctionStarted &&
+                      (lot.phase === "GOING_ONCE" ||
+                        lot.phase === "GOING_TWICE" ||
+                        lot.phase === "FINAL_CALL" ||
+                        lot.phase === "SOLD" ||
+                        lot.phase === "UNSOLD") && (
+                        <div
+                          className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${
+                            lot.phase === "SOLD"
+                              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                              : lot.phase === "UNSOLD"
+                              ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
+                              : lot.phase === "FINAL_CALL"
+                              ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
+                              : lot.phase === "GOING_TWICE"
+                              ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                              : "border-orange-500/50 bg-orange-500/15 text-orange-200"
+                          }`}
+                        >
+                          <span>
+                            {lot.phase === "GOING_ONCE"
+                              ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                              : lot.phase === "GOING_TWICE"
+                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                              : lot.phase === "FINAL_CALL"
+                              ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
+                              : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
+                              ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
+                              : "UNSOLD"}
+                          </span>
+                          {!lot.resolved && (
+                            <span className="font-mono tabular-nums">{countdownSec}s</span>
+                          )}
+                        </div>
+                      )}
                   </div>
                 </div>
                 <div className="text-right">
@@ -1285,6 +1275,42 @@ export function AuctionFloor({
                         )}
                       </div>
                     </div>
+
+                    {auctionStarted &&
+                      (lot.phase === "GOING_ONCE" ||
+                        lot.phase === "GOING_TWICE" ||
+                        lot.phase === "FINAL_CALL" ||
+                        lot.phase === "SOLD" ||
+                        lot.phase === "UNSOLD") && (
+                        <div
+                          className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${
+                            lot.phase === "SOLD"
+                              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                              : lot.phase === "UNSOLD"
+                              ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
+                              : lot.phase === "FINAL_CALL"
+                              ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
+                              : lot.phase === "GOING_TWICE"
+                              ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                              : "border-orange-500/50 bg-orange-500/15 text-orange-200"
+                          }`}
+                        >
+                          <span>
+                            {lot.phase === "GOING_ONCE"
+                              ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                              : lot.phase === "GOING_TWICE"
+                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                              : lot.phase === "FINAL_CALL"
+                              ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
+                              : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
+                              ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
+                              : "UNSOLD"}
+                          </span>
+                          {!lot.resolved && (
+                            <span className="font-mono tabular-nums">{countdownSec}s</span>
+                          )}
+                        </div>
+                      )}
                   </div>
                 </div>
 
