@@ -160,9 +160,8 @@ export function FloatingRoomChat({ messages, currentUserId, onSend }: Props) {
               ) : (
                 <div className="bg-[#060a14]/70 px-2.5 py-1.5">
                   <span
-                    className={`font-bold ${
-                      m.userId === currentUserId ? "text-amber-400" : "text-sky-300"
-                    }`}
+                    className={`font-bold ${m.userId === currentUserId ? "text-amber-400" : "text-sky-300"
+                      }`}
                   >
                     {m.displayName}:
                   </span>{" "}

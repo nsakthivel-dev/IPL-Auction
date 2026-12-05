@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { loadIplDataset, type IplDataset } from "../data-loader";
 import { buildFranchiseRuntimeMap, formatCr, getNextBidAmount, roundCr } from "../auction-engine";
-import { buildSetOrderedQueue } from "../set-manager";
+import { buildSetOrderedQueue, getOfficialSetCategory } from "../set-manager";
 import { commitAtomicPurchase, validatePurchase } from "../squad-rules";
 import { evaluateAllAiFranchises } from "../ai/bidding-engine";
 import { analyzeFranchiseSquad } from "../ai/squad-analyzer";
@@ -18,6 +18,8 @@ import type {
   MultiplayerAuctionState,
   PublicRoomSnapshot,
   RoomChatMessage,
+  SkipPollVote,
+  SkipSetPoll,
 } from "./types";
 
 const MAX_HUMANS = 8;
@@ -30,18 +32,18 @@ function getPhaseDurationMs(phase: AuctionStatePhase, pace: SimulationPace): num
   const mult = pace === "fast" ? 0.3 : 1;
   switch (phase) {
     case "PLAYER_INTRODUCTION":
-      return Math.round(1600 * mult);
+      return Math.round(2200 * mult);
     case "COUNTDOWN":
-      return Math.round(1000 * mult);
+      return Math.round(1500 * mult);
     case "OPEN_FOR_BIDDING":
     case "BID_UPDATE":
-      return Math.round(3200 * mult);
+      return Math.round(5000 * mult);
     case "GOING_ONCE":
-      return Math.round(2000 * mult);
+      return Math.round(3500 * mult);
     case "GOING_TWICE":
-      return Math.round(2000 * mult);
+      return Math.round(3500 * mult);
     case "FINAL_CALL":
-      return Math.round(1600 * mult);
+      return Math.round(3000 * mult);
     default:
       return 0;
   }
@@ -67,6 +69,8 @@ export class MultiplayerRoomManager {
   private validFranchiseIds: Set<string>;
   private rooms = new Map<string, StoredRoomRecord>();
   private roomTimers = new Map<string, NodeJS.Timeout>();
+  private pollTimers = new Map<string, NodeJS.Timeout>();
+  private activePolls = new Map<string, SkipSetPoll>();
   private aiCheckCountdown = new Map<string, number>();
   private lastBidAt = new Map<string, number>();
   private processedRequestIds = new Set<string>();
@@ -656,20 +660,21 @@ export class MultiplayerRoomManager {
       currentIndex: 0,
       purchased: [],
       unsoldIds: [],
+      skippedIds: [],
       lot: initLot,
       countdownMs: dur,
       phaseDurationMs: dur,
       feed: firstPlayer
         ? [
-            {
-              id: crypto.randomUUID(),
-              type: "INTRO",
-              message: `SET ${firstPlayer.setNo} • ${firstPlayer.setCode}: ${firstPlayer.name} (${firstPlayer.role}) • Base ${formatCr(
-                firstPlayer.reservePriceCr
-              )}`,
-              timestamp: Date.now(),
-            },
-          ]
+          {
+            id: crypto.randomUUID(),
+            type: "INTRO",
+            message: `SET ${firstPlayer.setNo} • ${firstPlayer.setCode}: ${firstPlayer.name} (${firstPlayer.role}) • Base ${formatCr(
+              firstPlayer.reservePriceCr
+            )}`,
+            timestamp: Date.now(),
+          },
+        ]
         : [],
     };
 
@@ -722,22 +727,249 @@ export class MultiplayerRoomManager {
     return { ok: true };
   }
 
-  endAuction(
+  requestSkipSet(
     roomId: string,
-    hostUserId: string
-  ): { ok: true } | { ok: false; error: string } {
+    userId: string,
+    durationMs = 20000
+  ): { ok: true; poll: SkipSetPoll } | { ok: false; error: string } {
     const room = this.rooms.get(roomId);
     if (!room) return { ok: false, error: "Room not found." };
-    if (room.hostUserId !== hostUserId) {
-      return { ok: false, error: "Only the room host can end the auction." };
+    if ((room.status !== "LIVE" && room.status !== "PAUSED") || !room.auctionState) {
+      return { ok: false, error: "Skip Set is only available during an active auction." };
+    }
+    const participant = room.participants.find((p) => p.userId === userId);
+    if (!participant) {
+      return { ok: false, error: "Only human room participants can request a set skip." };
     }
 
-    this.stopTimer(room.roomId);
-    room.status = "COMPLETED";
-    this.pushSystemChat(room, "Auction ended by host.");
-    this.persist(room);
+    const st = room.auctionState;
+    const currentId = st.queueIds[st.currentIndex];
+    const currentPlayer = currentId ? this.playerById.get(currentId) ?? null : null;
+    if (!currentPlayer) {
+      return { ok: false, error: "No active auction set to skip." };
+    }
+
+    const existing = this.activePolls.get(roomId);
+    if (existing && existing.status === "ACTIVE") {
+      return { ok: false, error: "A skip-set vote is already in progress." };
+    }
+
+    this.stopPollTimer(roomId);
+    const now = Date.now();
+    const totalHumans = Math.max(1, room.participants.length);
+    const requiredMajority = Math.floor(totalHumans / 2) + 1;
+    const poll: SkipSetPoll = {
+      pollId: crypto.randomUUID(),
+      setNo: currentPlayer.setNo,
+      setCode: currentPlayer.setCode,
+      setName: getOfficialSetCategory(currentPlayer.setCode),
+      requestedByUserId: participant.userId,
+      requestedByName: participant.displayName,
+      status: "ACTIVE",
+      votes: {},
+      skipCount: 0,
+      continueCount: 0,
+      remainingVoters: totalHumans,
+      requiredMajority,
+      totalHumans,
+      remainingMs: durationMs,
+      createdAt: now,
+      expiresAt: now + durationMs,
+      resolvedMessage: null,
+    };
+
+    this.activePolls.set(roomId, poll);
+    this.pushSystemChat(
+      room,
+      `${participant.displayName} requested a vote to skip SET ${poll.setNo} (${poll.setCode} • ${poll.setName}).`
+    );
+    this.startPollTimer(roomId, poll.pollId);
     this.emitRoomUpdate(room);
-    return { ok: true };
+    return { ok: true, poll };
+  }
+
+  castSkipVote(
+    roomId: string,
+    userId: string,
+    pollId: string,
+    vote: SkipPollVote
+  ): { ok: true; poll: SkipSetPoll } | { ok: false; error: string } {
+    const room = this.rooms.get(roomId);
+    if (!room) return { ok: false, error: "Room not found." };
+    if ((room.status !== "LIVE" && room.status !== "PAUSED") || !room.auctionState) {
+      return { ok: false, error: "Auction is not active." };
+    }
+    const participant = room.participants.find((p) => p.userId === userId);
+    if (!participant) {
+      return { ok: false, error: "Only human room participants can vote." };
+    }
+    if (vote !== "SKIP" && vote !== "CONTINUE") {
+      return { ok: false, error: "Invalid vote option." };
+    }
+
+    const poll = this.activePolls.get(roomId);
+    if (!poll || poll.pollId !== pollId) {
+      return { ok: false, error: "Skip-set poll not found." };
+    }
+    if (poll.status !== "ACTIVE") {
+      return { ok: false, error: "This skip-set vote has already closed." };
+    }
+    if (Date.now() >= poll.expiresAt) {
+      this.expireSkipPoll(room, poll);
+      return { ok: false, error: "This skip-set vote has expired." };
+    }
+
+    poll.votes[participant.userId] = vote;
+    const humanIds = new Set(room.participants.map((p) => p.userId));
+    const totalHumans = Math.max(1, humanIds.size);
+    const requiredMajority = Math.floor(totalHumans / 2) + 1;
+    poll.totalHumans = totalHumans;
+    poll.requiredMajority = requiredMajority;
+
+    let skipCount = 0;
+    let continueCount = 0;
+    for (const [voterId, v] of Object.entries(poll.votes)) {
+      if (!humanIds.has(voterId)) continue;
+      if (v === "SKIP") skipCount += 1;
+      else if (v === "CONTINUE") continueCount += 1;
+    }
+
+    poll.skipCount = skipCount;
+    poll.continueCount = continueCount;
+    poll.remainingVoters = Math.max(0, totalHumans - (skipCount + continueCount));
+
+    if (skipCount >= requiredMajority) {
+      poll.status = "APPROVED";
+      poll.remainingMs = 0;
+      poll.resolvedMessage = "SET SKIPPED BY MAJORITY VOTE";
+      this.stopPollTimer(roomId);
+      this.schedulePollCleanup(roomId, poll.pollId);
+      this.executeSkipCurrentSet(room, poll.setNo, poll.setCode, poll.setName);
+      return { ok: true, poll };
+    }
+
+    const totalVoted = skipCount + continueCount;
+    if (continueCount >= requiredMajority || totalVoted >= totalHumans) {
+      poll.status = "REJECTED";
+      poll.remainingMs = 0;
+      poll.resolvedMessage = "Majority voted to continue the current set.";
+      this.stopPollTimer(roomId);
+      this.schedulePollCleanup(roomId, poll.pollId);
+      this.pushSystemChat(
+        room,
+        `SET ${poll.setNo} (${poll.setCode}) continues by majority vote.`
+      );
+      this.emitRoomUpdate(room);
+      return { ok: true, poll };
+    }
+
+    this.emitRoomUpdate(room);
+    return { ok: true, poll };
+  }
+
+  private startPollTimer(roomId: string, pollId: string) {
+    this.stopPollTimer(roomId);
+    const interval = setInterval(() => {
+      const room = this.rooms.get(roomId);
+      const poll = this.activePolls.get(roomId);
+      if (!room || !poll || poll.pollId !== pollId || poll.status !== "ACTIVE") {
+        this.stopPollTimer(roomId);
+        return;
+      }
+      const remaining = Math.max(0, poll.expiresAt - Date.now());
+      poll.remainingMs = remaining;
+      if (remaining <= 0) {
+        this.expireSkipPoll(room, poll);
+      } else {
+        this.emitRoomUpdate(room);
+      }
+    }, 500);
+    if (typeof interval.unref === "function") interval.unref();
+    this.pollTimers.set(roomId, interval);
+  }
+
+  private stopPollTimer(roomId: string) {
+    const t = this.pollTimers.get(roomId);
+    if (t) {
+      clearInterval(t);
+      this.pollTimers.delete(roomId);
+    }
+  }
+
+  private schedulePollCleanup(roomId: string, pollId: string) {
+    const timer = setTimeout(() => {
+      const current = this.activePolls.get(roomId);
+      if (current && current.pollId === pollId && current.status !== "ACTIVE") {
+        this.activePolls.delete(roomId);
+        const room = this.rooms.get(roomId);
+        if (room) this.emitRoomUpdate(room);
+      }
+    }, 6000);
+    if (typeof timer.unref === "function") timer.unref();
+  }
+
+  private expireSkipPoll(room: StoredRoomRecord, poll: SkipSetPoll) {
+    if (poll.status !== "ACTIVE") return;
+    poll.status = "EXPIRED";
+    poll.remainingMs = 0;
+    poll.resolvedMessage = "Skip vote expired. Continuing current set.";
+    this.stopPollTimer(room.roomId);
+    this.schedulePollCleanup(room.roomId, poll.pollId);
+    this.pushSystemChat(
+      room,
+      `Skip vote for SET ${poll.setNo} (${poll.setCode}) expired. Auction continues.`
+    );
+    this.emitRoomUpdate(room);
+  }
+
+  private executeSkipCurrentSet(
+    room: StoredRoomRecord,
+    targetSetNo: number,
+    targetSetCode: string,
+    targetSetName: string
+  ) {
+    const st = room.auctionState;
+    if (!st) return;
+
+    const existingSkipped = new Set(st.skippedIds ?? []);
+    const newlySkipped: string[] = [];
+    let nextSetIdx = -1;
+
+    for (let i = st.currentIndex; i < st.queueIds.length; i++) {
+      const pid = st.queueIds[i];
+      const p = this.playerById.get(pid);
+      if (p && p.setNo === targetSetNo) {
+        if (!existingSkipped.has(pid)) {
+          existingSkipped.add(pid);
+          newlySkipped.push(pid);
+        }
+      } else if (nextSetIdx === -1) {
+        nextSetIdx = i;
+        break;
+      }
+    }
+
+    st.skippedIds = Array.from(existingSkipped);
+    st.feed = [
+      {
+        id: crypto.randomUUID(),
+        type: "INTRO",
+        message: `SET SKIPPED BY MAJORITY VOTE — SET ${targetSetNo} (${targetSetCode} • ${targetSetName}), ${newlySkipped.length} player(s) skipped.`,
+        timestamp: Date.now(),
+      },
+      ...st.feed.slice(0, 79),
+    ];
+    this.pushSystemChat(
+      room,
+      `SET SKIPPED BY MAJORITY VOTE: SET ${targetSetNo} (${targetSetCode} • ${targetSetName}) skipped (${newlySkipped.length} players).`
+    );
+
+    if (nextSetIdx !== -1) {
+      st.currentIndex = nextSetIdx - 1;
+    } else {
+      st.currentIndex = st.queueIds.length - 1;
+    }
+    this.advanceToNextLot(room);
   }
 
   setPaceMode(
@@ -1069,9 +1301,8 @@ export class MultiplayerRoomManager {
           id: crypto.randomUUID(),
           type: "FINAL_CALL",
           teamId: lot.leaderTeamId ?? undefined,
-          message: `Final call${
-            lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
-          }...`,
+          message: `Final call${lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
+            }...`,
           timestamp: Date.now(),
         },
         ...st.feed.slice(0, 79),
@@ -1366,6 +1597,8 @@ export class MultiplayerRoomManager {
 
     // All done!
     this.stopTimer(room.roomId);
+    this.stopPollTimer(room.roomId);
+    this.activePolls.delete(room.roomId);
     room.status = "COMPLETED";
     this.pushSystemChat(room, "IPL 2027 Multiplayer Auction Completed!");
     this.persist(room);
@@ -1426,6 +1659,8 @@ export class MultiplayerRoomManager {
       phaseDurationMs: st?.phaseDurationMs ?? 0,
       purchasedPlayers: purchased,
       unsoldCount: st?.unsoldIds.length ?? 0,
+      skippedCount: st?.skippedIds?.length ?? 0,
+      skipPoll: this.activePolls.get(room.roomId) ?? null,
       feed: st?.feed ?? [],
       canStart: readiness.canStart,
       startBlockedReason: readiness.reason,

@@ -297,8 +297,9 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             onWithdraw={() => emitAction("room:withdraw")}
             onPause={() => emitAction("room:pause")}
             onResume={() => emitAction("room:resume")}
-            onEndAuction={() => emitAction("room:end")}
             onSetPace={(pace: SimulationPace) => emitAction("room:pace", { pace })}
+            onRequestSkipSet={() => emitAction("room:skip_poll_request")}
+            onVoteSkipSet={(pollId, vote) => emitAction("room:skip_poll_vote", { pollId, vote })}
             onSendChat={(message) => emitAction("room:chat", { message })}
             onInspectPlayer={setInspectedPlayer}
           />

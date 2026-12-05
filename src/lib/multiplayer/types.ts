@@ -45,12 +45,36 @@ export interface RoomChatMessage {
   timestamp: number;
 }
 
+export type SkipPollVote = "SKIP" | "CONTINUE";
+export type SkipPollStatus = "ACTIVE" | "APPROVED" | "REJECTED" | "EXPIRED";
+
+export interface SkipSetPoll {
+  pollId: string;
+  setNo: number;
+  setCode: string;
+  setName: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  status: SkipPollStatus;
+  requiredMajority: number;
+  totalHumans: number;
+  votes: Record<string, SkipPollVote>;
+  skipCount: number;
+  continueCount: number;
+  remainingVoters: number;
+  createdAt: number;
+  expiresAt: number;
+  remainingMs: number;
+  resolvedMessage: string | null;
+}
+
 export interface MultiplayerAuctionState {
   round: "initial" | "accelerated";
   queueIds: string[];
   currentIndex: number;
   purchased: PurchasedPlayer[];
   unsoldIds: string[];
+  skippedIds?: string[];
   lot: LotMachineState;
   countdownMs: number;
   phaseDurationMs: number;
@@ -79,6 +103,8 @@ export interface PublicRoomSnapshot {
   phaseDurationMs: number;
   purchasedPlayers: PurchasedPlayer[];
   unsoldCount: number;
+  skippedCount: number;
+  skipPoll: SkipSetPoll | null;
   feed: AuctionFeedItem[];
   canStart: boolean;
   startBlockedReason: string | null;

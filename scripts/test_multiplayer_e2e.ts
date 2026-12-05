@@ -109,9 +109,14 @@ async function runTests() {
       ack?.(manager.resumeAuction(boundRoomId, boundUserId));
     });
 
-    socket.on("room:end", (ack) => {
+    socket.on("room:skip_poll_request", (ack) => {
       if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
-      ack?.(manager.endAuction(boundRoomId, boundUserId));
+      ack?.(manager.requestSkipSet(boundRoomId, boundUserId));
+    });
+
+    socket.on("room:skip_poll_vote", (p: { pollId: string; vote: "SKIP" | "CONTINUE" }, ack) => {
+      if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
+      ack?.(manager.castSkipVote(boundRoomId, boundUserId, p?.pollId || "", p?.vote));
     });
 
     socket.on("room:pace", (p: { pace: "realistic" | "fast" }, ack) => {
@@ -231,7 +236,7 @@ async function runTests() {
     assert.equal(startRes.ok, true, "11. Start succeeds when all 8 ready + 2 bots = 10");
 
     // Wait for bidding to open on first player
-    await new Promise((r) => setTimeout(r, 950));
+    await new Promise((r) => setTimeout(r, 1350));
 
     // 12 & 19. Human bids synchronize & simultaneous bid requests are serialized safely
     const [b0, b1] = await Promise.all([
@@ -298,17 +303,162 @@ async function runTests() {
       "20. Reconnected participant retained franchise ownership"
     );
 
-    // 23-24. End auction cleanly & audit all 10 franchises
-    const newHostIdx = creds.findIndex((c) => c.userId === afterHostDc.hostUserId);
-    const endRes = await emitAck<{ ok: boolean }>(clients[newHostIdx], "room:end");
-    assert.equal(endRes.ok, true, "24. New host ends auction cleanly");
+    // 22. End Auction removed
+    assert.equal(
+      "endAuction" in manager,
+      false,
+      "22. Manual endAuction capability removed from MultiplayerRoomManager"
+    );
 
-    const finalSnap = manager.getRoomByCodeOrId(roomId)!;
-    assert.equal(finalSnap.status, "COMPLETED");
-    const audit = auditAllFranchises(finalSnap.runtimeMap);
-    assert.equal(audit.valid, true, `23. Final 10-franchise audit failed: ${audit.errors.join("; ")}`);
+    // 23. Skip-Set Poll: Request, Duplicate Guard, Vote Change, Majority Reject (Continue Set)
+    const beforePollSnap = manager.getRoomByCodeOrId(roomId)!;
+    const activeSetNo = beforePollSnap.currentPlayer!.setNo;
+    const activePlayerId = beforePollSnap.currentPlayer!.id;
 
-    console.log("ALL 24 MULTIPLAYER E2E & CONCURRENCY TESTS PASSED!");
+    // Non-host human (c1) requests skip set
+    const pollReq = await emitAck<{ ok: boolean; poll?: { pollId: string; setNo: number; requiredMajority: number; totalHumans: number } }>(
+      clients[1],
+      "room:skip_poll_request"
+    );
+    assert.equal(pollReq.ok, true, "23a. Human participant can request skip-set poll");
+    assert.equal(pollReq.poll!.totalHumans, 8, "23b. Only 8 humans count (2 bots excluded)");
+    assert.equal(pollReq.poll!.requiredMajority, 5, "23c. Majority for 8 humans is 5");
+    assert.equal(
+      manager.getRoomByCodeOrId(roomId)!.currentPlayer!.id,
+      activePlayerId,
+      "23d. Requesting skip set does NOT immediately skip the set"
+    );
+
+    // Duplicate poll request while ACTIVE rejected
+    const dupPollReq = await emitAck<{ ok: boolean }>(clients[2], "room:skip_poll_request");
+    assert.equal(dupPollReq.ok, false, "23e. Duplicate active skip poll rejected");
+
+    const pollId = pollReq.poll!.pollId;
+
+    // c1 votes SKIP twice -> still counts as 1 vote, poll stays ACTIVE
+    const v1a = await emitAck<{ ok: boolean }>(clients[1], "room:skip_poll_vote", {
+      pollId,
+      vote: "SKIP",
+    });
+    const v1b = await emitAck<{ ok: boolean }>(clients[1], "room:skip_poll_vote", {
+      pollId,
+      vote: "SKIP",
+    });
+    assert.equal(v1a.ok && v1b.ok, true, "23f. Repeat vote call succeeds idempotently");
+    assert.equal(
+      manager.getRoomByCodeOrId(roomId)!.skipPoll!.status,
+      "ACTIVE",
+      "23g. Duplicate vote from same participant never triggers majority"
+    );
+
+    // c1 changes vote to CONTINUE, and 4 more humans vote CONTINUE -> REJECTED (5/8 Continue)
+    await emitAck<{ ok: boolean }>(clients[1], "room:skip_poll_vote", {
+      pollId,
+      vote: "CONTINUE",
+    });
+    await emitAck<{ ok: boolean }>(c0Re, "room:skip_poll_vote", {
+      pollId,
+      vote: "CONTINUE",
+    });
+    await emitAck<{ ok: boolean }>(clients[3], "room:skip_poll_vote", {
+      pollId,
+      vote: "CONTINUE",
+    });
+    await emitAck<{ ok: boolean }>(clients[4], "room:skip_poll_vote", {
+      pollId,
+      vote: "CONTINUE",
+    });
+    await emitAck<{ ok: boolean }>(clients[5], "room:skip_poll_vote", {
+      pollId,
+      vote: "CONTINUE",
+    });
+    const afterRejectSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(afterRejectSnap.skipPoll!.status, "REJECTED", "23h. Majority Continue rejects skip");
+    assert.equal(
+      afterRejectSnap.currentPlayer!.setNo,
+      activeSetNo,
+      "23i. Rejected skip leaves current set active"
+    );
+
+    // Stale vote on closed poll rejected
+    const staleVote = await emitAck<{ ok: boolean }>(clients[2], "room:skip_poll_vote", {
+      pollId,
+      vote: "SKIP",
+    });
+    assert.equal(staleVote.ok, false, "23j. Vote on closed poll rejected");
+
+    // 24. Poll Expiration continues auction without skipping
+    const expPollRes = manager.requestSkipSet(roomId, creds[0].userId, 200);
+    assert.equal(expPollRes.ok, true, "24a. Short-lived poll created");
+    await new Promise((r) => setTimeout(r, 700));
+    const afterExpireSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(afterExpireSnap.skipPoll!.status, "EXPIRED", "24b. Unresolved poll expires cleanly");
+    assert.equal(afterExpireSnap.currentPlayer!.setNo, activeSetNo, "24c. Expired poll does not skip set");
+
+    // 25. Majority Skip Set Approval (with disconnect/reconnect) advances to next set & never marks skipped as Sold/Unsold
+    const soldBeforeSkip = afterExpireSnap.purchasedPlayers.length;
+    const unsoldBeforeSkip = afterExpireSnap.unsoldCount;
+    const skipPoll2 = await emitAck<{ ok: boolean; poll?: { pollId: string } }>(
+      clients[1],
+      "room:skip_poll_request"
+    );
+    assert.equal(skipPoll2.ok, true, "25a. New poll created after expiration");
+    const pollId2 = skipPoll2.poll!.pollId;
+
+    await emitAck<{ ok: boolean }>(clients[1], "room:skip_poll_vote", {
+      pollId: pollId2,
+      vote: "SKIP",
+    });
+
+    // c2 disconnects & reconnects, then c2Re + c3 + c4 + c5 cast SKIP (total 5/8 = majority)
+    clients[2].disconnect();
+    await new Promise((r) => setTimeout(r, 100));
+    const c2Re = connectClient();
+    clients[2] = c2Re;
+    await new Promise<void>((r) => c2Re.on("connect", () => r()));
+    await emitAck<{ ok: boolean }>(c2Re, "room:reconnect", {
+      roomId,
+      userId: creds[2].userId,
+      sessionToken: creds[2].sessionToken,
+    });
+    await emitAck<{ ok: boolean }>(c2Re, "room:skip_poll_vote", {
+      pollId: pollId2,
+      vote: "SKIP",
+    });
+    await emitAck<{ ok: boolean }>(clients[3], "room:skip_poll_vote", {
+      pollId: pollId2,
+      vote: "SKIP",
+    });
+    await emitAck<{ ok: boolean }>(clients[4], "room:skip_poll_vote", {
+      pollId: pollId2,
+      vote: "SKIP",
+    });
+    await emitAck<{ ok: boolean }>(clients[5], "room:skip_poll_vote", {
+      pollId: pollId2,
+      vote: "SKIP",
+    });
+
+    const afterSkipSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(afterSkipSnap.skipPoll!.status, "APPROVED", "25b. Majority SKIP approves poll");
+    assert.equal(
+      afterSkipSnap.skipPoll!.resolvedMessage,
+      "SET SKIPPED BY MAJORITY VOTE",
+      "25c. Exact skip confirmation message set"
+    );
+    assert.notEqual(
+      afterSkipSnap.currentPlayer!.setNo,
+      activeSetNo,
+      "25d. Auction advanced to next official set"
+    );
+    assert.ok((afterSkipSnap.skippedCount ?? 0) > 0, "25e. Remaining set players recorded as skipped");
+    assert.equal(afterSkipSnap.purchasedPlayers.length, soldBeforeSkip, "25f. Skipped players not marked Sold");
+    assert.equal(afterSkipSnap.unsoldCount, unsoldBeforeSkip, "25g. Skipped players not marked Unsold");
+
+    // 26. Final 10-franchise audit
+    const audit = auditAllFranchises(afterSkipSnap.runtimeMap);
+    assert.equal(audit.valid, true, `26. Final 10-franchise audit failed: ${audit.errors.join("; ")}`);
+
+    console.log("ALL 26 MULTIPLAYER E2E, SKIP-SET & CONCURRENCY TESTS PASSED!");
   } finally {
     for (const c of clients) {
       if (c.connected) c.disconnect();

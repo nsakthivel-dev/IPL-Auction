@@ -9,8 +9,9 @@ import {
   Layers,
   Pause,
   Play,
-  Square,
+  SkipForward,
   Timer,
+  Vote,
   Volume2,
   VolumeX,
   XCircle,
@@ -29,8 +30,9 @@ interface Props {
   onWithdraw: () => void;
   onPause: () => void;
   onResume: () => void;
-  onEndAuction: () => void;
   onSetPace: (pace: SimulationPace) => void;
+  onRequestSkipSet: () => void;
+  onVoteSkipSet: (pollId: string, vote: "SKIP" | "CONTINUE") => void;
   onSendChat: (message: string) => void;
   onInspectPlayer: (p: InspectablePlayer) => void;
 }
@@ -73,14 +75,15 @@ export function MultiplayerAuctionFloor({
   onWithdraw,
   onPause,
   onResume,
-  onEndAuction,
   onSetPace,
+  onRequestSkipSet,
+  onVoteSkipSet,
   onSendChat,
   onInspectPlayer,
 }: Props) {
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [imgSrc, setImgSrc] = useState<string>("/assets/players/placeholder.svg");
+  const [liveCountdownMs, setLiveCountdownMs] = useState<number>(snapshot.countdownMs);
   const prevBidCountRef = useRef<number>(0);
   const prevPhaseRef = useRef<AuctionStatePhase>("READY");
 
@@ -140,43 +143,54 @@ export function MultiplayerAuctionFloor({
   })();
 
   const phaseBadge = PHASE_BADGE[lot.phase];
-  const countdownSec = (snapshot.countdownMs / 1000).toFixed(1);
+
+  useEffect(() => {
+    setLiveCountdownMs(snapshot.countdownMs);
+    if (isPaused || lot.resolved || snapshot.phaseDurationMs <= 0) return;
+
+    const startedAt = Date.now();
+    const initialMs = snapshot.countdownMs;
+    const interval = setInterval(() => {
+      const elapsed = Date.now() - startedAt;
+      setLiveCountdownMs(Math.max(0, initialMs - elapsed));
+    }, 50);
+
+    return () => clearInterval(interval);
+  }, [
+    snapshot.countdownMs,
+    snapshot.phaseDurationMs,
+    snapshot.updatedAt,
+    lot.phase,
+    lot.bidCount,
+    isPaused,
+    lot.resolved,
+  ]);
+
+  const effectiveCountdownMs = isPaused ? snapshot.countdownMs : liveCountdownMs;
+  const countdownSec = (effectiveCountdownMs / 1000).toFixed(1);
   const countdownPct =
     snapshot.phaseDurationMs > 0
       ? Math.max(
           0,
-          Math.min(100, Math.round((snapshot.countdownMs / snapshot.phaseDurationMs) * 100))
+          Math.min(100, (effectiveCountdownMs / snapshot.phaseDurationMs) * 100)
         )
       : 0;
 
+  const poll = snapshot.skipPoll ?? null;
+  const humanIds = new Set(snapshot.participants.map((p) => p.userId));
+  const pollSkipCount = poll
+    ? Object.entries(poll.votes).filter(([uid, v]) => humanIds.has(uid) && v === "SKIP").length
+    : 0;
+  const pollContinueCount = poll
+    ? Object.entries(poll.votes).filter(([uid, v]) => humanIds.has(uid) && v === "CONTINUE").length
+    : 0;
+  const pollRemainingVoters = poll
+    ? snapshot.participants.filter((p) => !poll.votes[p.userId])
+    : [];
+  const myPollVote = poll ? poll.votes[currentUserId] ?? null : null;
+
   return (
     <div className="space-y-4">
-      {confirmEndOpen && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-rose-500/50 bg-rose-950/60 px-4 py-3 text-xs">
-          <div className="flex items-center gap-2 font-semibold text-rose-200">
-            <AlertTriangle className="h-4 w-4 text-rose-400" />
-            <span>End the multiplayer auction now and proceed to final results for all players?</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setConfirmEndOpen(false)}
-              className="border border-slate-600 bg-slate-800 px-3 py-1.5 font-bold text-slate-200 hover:bg-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={() => {
-                setConfirmEndOpen(false);
-                onEndAuction();
-              }}
-              className="bg-rose-500 px-3 py-1.5 font-extrabold text-white hover:bg-rose-400"
-            >
-              Confirm End Auction
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* TOP MULTIPLAYER CONTROL BAR */}
       <div className="flex flex-wrap items-center justify-between gap-2 border border-white/[0.08] bg-[#090f1d] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3 text-xs">
@@ -200,14 +214,18 @@ export function MultiplayerAuctionFloor({
           <span className="hidden tabular-nums text-slate-400 sm:inline">
             Sold <strong className="text-emerald-400">{snapshot.purchasedPlayers.length}</strong> • Unsold{" "}
             <strong className="text-rose-400">{snapshot.unsoldCount}</strong>
+            {(snapshot.skippedCount ?? 0) > 0 && (
+              <>
+                {" "}• Skipped <strong className="text-amber-300">{snapshot.skippedCount}</strong>
+              </>
+            )}
           </span>
 
           <span
-            className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${
-              isPaused
-                ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
-                : phaseBadge.cls
-            }`}
+            className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${isPaused
+              ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
+              : phaseBadge.cls
+              }`}
           >
             {isPaused ? "PAUSED" : phaseBadge.label}
           </span>
@@ -218,11 +236,10 @@ export function MultiplayerAuctionFloor({
             <>
               <button
                 onClick={isPaused ? onResume : onPause}
-                className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${
-                  isPaused
-                    ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                    : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                }`}
+                className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${isPaused
+                  ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
+                  : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                  }`}
               >
                 {isPaused ? (
                   <>
@@ -246,15 +263,22 @@ export function MultiplayerAuctionFloor({
                 <Gauge className="h-3 w-3 text-sky-400" />
                 {snapshot.paceMode === "realistic" ? "Realistic" : "Fast"}
               </button>
-
-              <button
-                onClick={() => setConfirmEndOpen(true)}
-                className="inline-flex items-center gap-1 border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/25"
-              >
-                <Square className="h-3 w-3" />
-                End Auction
-              </button>
             </>
+          )}
+
+          {me && currentPlayer && (
+            <button
+              onClick={onRequestSkipSet}
+              disabled={poll?.status === "ACTIVE"}
+              className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${poll?.status === "ACTIVE"
+                ? "cursor-not-allowed border-amber-500/30 bg-amber-500/10 text-amber-300/60"
+                : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                }`}
+              title="Start a room-wide majority vote to skip the current set"
+            >
+              <SkipForward className="h-3 w-3" />
+              {poll?.status === "ACTIVE" ? "Skip Vote Active" : "Skip This Set"}
+            </button>
           )}
 
           <button
@@ -270,6 +294,93 @@ export function MultiplayerAuctionFloor({
           </button>
         </div>
       </div>
+
+      {/* SYNCHRONIZED SKIP-SET MAJORITY POLL BANNER */}
+      {poll && (
+        <div
+          className={`border px-4 py-3 ${poll.status === "APPROVED"
+            ? "border-emerald-500/50 bg-emerald-950/50"
+            : poll.status === "REJECTED" || poll.status === "EXPIRED"
+              ? "border-slate-700 bg-[#0b1326]"
+              : "border-amber-500/50 bg-[#10192e]"
+            }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-amber-300">
+                  <Vote className="h-3.5 w-3.5" />
+                  Do you want to skip the current set?
+                </span>
+                <span className="border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+                  SET {poll.setNo} • {poll.setCode} ({poll.setName})
+                </span>
+                {poll.status === "ACTIVE" && (
+                  <span className="tabular-nums border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[11px] font-extrabold text-amber-200">
+                    {Math.ceil(poll.remainingMs / 1000)}s left
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+                <span>Requested by <strong>{poll.requestedByName}</strong></span>
+                <span className="text-slate-600">•</span>
+                <span className="tabular-nums">
+                  Skip Set: <strong className="text-amber-300">{pollSkipCount}</strong>
+                </span>
+                <span className="tabular-nums">
+                  Continue Set: <strong className="text-sky-300">{pollContinueCount}</strong>
+                </span>
+                <span className="tabular-nums text-slate-400">
+                  Majority needed: <strong className="text-white">{poll.requiredMajority}</strong> / {poll.totalHumans}
+                </span>
+                {poll.status === "ACTIVE" && (
+                  <span className="text-slate-400">
+                    Remaining voters:{" "}
+                    <strong className="text-slate-200">
+                      {pollRemainingVoters.length === 0
+                        ? "0"
+                        : pollRemainingVoters.map((v) => v.displayName).join(", ")}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {poll.status === "ACTIVE" && me ? (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => onVoteSkipSet(poll.pollId, "SKIP")}
+                  className={`border px-3 py-1.5 text-xs font-extrabold transition-colors ${myPollVote === "SKIP"
+                    ? "border-amber-300 bg-amber-400 text-slate-950"
+                    : "border-amber-500/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                    }`}
+                >
+                  {myPollVote === "SKIP" ? "✓ Skip Set" : "Skip Set"}
+                </button>
+                <button
+                  onClick={() => onVoteSkipSet(poll.pollId, "CONTINUE")}
+                  className={`border px-3 py-1.5 text-xs font-extrabold transition-colors ${myPollVote === "CONTINUE"
+                    ? "border-sky-300 bg-sky-400 text-slate-950"
+                    : "border-sky-500/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
+                    }`}
+                >
+                  {myPollVote === "CONTINUE" ? "✓ Continue Set" : "Continue Set"}
+                </button>
+              </div>
+            ) : (
+              <span
+                className={`border px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider ${poll.status === "APPROVED"
+                  ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                  : "border-slate-600 bg-slate-800 text-slate-200"
+                  }`}
+              >
+                {poll.resolvedMessage ?? poll.status}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* MAIN 2-COLUMN BROADCAST WORKSPACE */}
       <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
@@ -289,13 +400,12 @@ export function MultiplayerAuctionFloor({
                 <div className="flex items-center gap-3">
                   {!lot.resolved && snapshot.phaseDurationMs > 0 && (
                     <span
-                      className={`inline-flex items-center gap-1.5 font-mono font-extrabold tabular-nums ${
-                        lot.phase === "GOING_ONCE" ||
+                      className={`inline-flex items-center gap-1.5 font-mono font-extrabold tabular-nums ${lot.phase === "GOING_ONCE" ||
                         lot.phase === "GOING_TWICE" ||
                         lot.phase === "FINAL_CALL"
-                          ? "text-rose-400"
-                          : "text-amber-300"
-                      }`}
+                        ? "text-rose-400"
+                        : "text-amber-300"
+                        }`}
                     >
                       <Timer className="h-3.5 w-3.5" />
                       {isPaused ? "PAUSED" : `${countdownSec}s`}
@@ -313,7 +423,7 @@ export function MultiplayerAuctionFloor({
               {!lot.resolved && snapshot.phaseDurationMs > 0 && (
                 <div className="h-1 w-full bg-slate-900">
                   <div
-                    className={`h-full transition-all duration-100 ${
+                    className={`h-full transition-[width] duration-75 ease-linear ${
                       isPaused
                         ? "bg-amber-500/50"
                         : lot.phase === "GOING_ONCE" ||
@@ -321,7 +431,7 @@ export function MultiplayerAuctionFloor({
                           lot.phase === "FINAL_CALL"
                         ? "bg-rose-500"
                         : "bg-amber-400"
-                    }`}
+                      }`}
                     style={{ width: `${countdownPct}%` }}
                   />
                 </div>
@@ -553,15 +663,14 @@ export function MultiplayerAuctionFloor({
               return (
                 <div
                   key={sn}
-                  className={`flex flex-col justify-between border p-2.5 transition-all duration-200 ${
-                    isLeading
-                      ? "border-amber-400 bg-amber-500/15"
-                      : isBidding
+                  className={`flex flex-col justify-between border p-2.5 transition-all duration-200 ${isLeading
+                    ? "border-amber-400 bg-amber-500/15"
+                    : isBidding
                       ? "border-emerald-500/50 bg-emerald-500/10"
                       : isWithdrawnOrIneligible
-                      ? "border-white/[0.05] bg-[#060a14]/70 opacity-75"
-                      : "border-white/[0.08] bg-[#060a14]"
-                  }`}
+                        ? "border-white/[0.05] bg-[#060a14]/70 opacity-75"
+                        : "border-white/[0.08] bg-[#060a14]"
+                    }`}
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-2">
@@ -569,9 +678,8 @@ export function MultiplayerAuctionFloor({
                         <img
                           src={st.franchise.logoPath}
                           alt={sn}
-                          className={`h-7 w-7 shrink-0 object-contain ${
-                            isLeading || isBidding ? "scale-105" : ""
-                          }`}
+                          className={`h-7 w-7 shrink-0 object-contain ${isLeading || isBidding ? "scale-105" : ""
+                            }`}
                         />
                       )}
                       <div className="min-w-0">
@@ -599,9 +707,8 @@ export function MultiplayerAuctionFloor({
 
                     <div className="text-right">
                       <span
-                        className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${
-                          COMP_BADGE[info.status]
-                        }`}
+                        className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${COMP_BADGE[info.status]
+                          }`}
                       >
                         {info.status}
                       </span>
@@ -660,17 +767,16 @@ export function MultiplayerAuctionFloor({
                       />
                     )}
                     <span
-                      className={`truncate ${
-                        ev.type === "SOLD"
-                          ? "font-bold text-emerald-300"
-                          : ev.type === "UNSOLD"
+                      className={`truncate ${ev.type === "SOLD"
+                        ? "font-bold text-emerald-300"
+                        : ev.type === "UNSOLD"
                           ? "font-bold text-rose-300"
                           : ev.type === "WITHDRAW"
-                          ? "text-slate-400"
-                          : ev.teamId === userTeamId
-                          ? "font-bold text-amber-300"
-                          : "text-slate-200"
-                      }`}
+                            ? "text-slate-400"
+                            : ev.teamId === userTeamId
+                              ? "font-bold text-amber-300"
+                              : "text-slate-200"
+                        }`}
                     >
                       {ev.message}
                     </span>
