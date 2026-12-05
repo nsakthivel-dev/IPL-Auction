@@ -181,6 +181,45 @@ function runAiPersonalityTests() {
     assert.equal(r.includes("make csk spend"), false, "6c. No rival tactic phrasing exposed");
   }
 
+  // 6b. Dynamic Requirement Engine Tests (Tests A-J)
+  // Test A: SRH buys overseas attacking opener -> overseasOpener becomes FILLED, specialistSpinner stays CRITICAL
+  assert.equal(analyses.SRH.requirements.overseasOpener.status, "CRITICAL", "Test A1: SRH overseasOpener starts CRITICAL");
+  assert.equal(analyses.SRH.requirements.specialistSpinner.status, "CRITICAL", "Test A2: SRH specialistSpinner starts CRITICAL");
+  const srhBuyOpener = commitAtomicPurchase(
+    dataset.franchises,
+    dataset.retainedPlayers,
+    [],
+    overseasOpener,
+    "SRH",
+    overseasOpener.reservePriceCr,
+    "initial"
+  );
+  assert.equal(srhBuyOpener.ok, true);
+  if (srhBuyOpener.ok) {
+    const srhAfter = analyzeFranchiseSquad(srhBuyOpener.runtimeMap.SRH);
+    assert.equal(srhAfter.requirements.overseasOpener.status, "FILLED", "Test A3: SRH overseasOpener becomes FILLED after purchase");
+    assert.equal(srhAfter.requirements.specialistSpinner.status, "CRITICAL", "Test A4: SRH specialistSpinner remains CRITICAL");
+    const secondOsOpener = dataset.finalAuctionList.find(
+      (p) => p.id !== overseasOpener.id && p.isOverseas && normalizeRole(p.role) === "Batter" && p.reservePriceCr >= 1.5
+    );
+    if (secondOsOpener) {
+      const dupEval = evaluatePlayerForFranchise(srhBuyOpener.runtimeMap.SRH, srhAfter, secondOsOpener, dataset.finalAuctionList);
+      assert.equal(dupEval.maxStrategicBidCr, 0, "Test A5: SRH avoids duplicating overseas opener while spin is CRITICAL");
+    }
+  }
+
+  // Test J: KKR spin duplication closed
+  assert.equal(analyses.KKR.requirements.specialistSpinner.status, "CLOSED", "Test J: KKR specialistSpinner CLOSED");
+  const kkrSpinEval = evaluatePlayerForFranchise(baseRuntime.KKR, analyses.KKR, spinner, dataset.finalAuctionList);
+  assert.equal(kkrSpinEval.maxStrategicBidCr, 0, "Test J2: KKR avoids extra specialist spinner");
+
+  // Test H: RR opening batter closed vs overseas finisher CRITICAL
+  assert.equal(analyses.RR.requirements.opener.status, "CLOSED", "Test H1: RR opener CLOSED");
+  assert.equal(analyses.RR.requirements.overseasFinisher.status, "CRITICAL", "Test H2: RR overseasFinisher CRITICAL");
+
+  // Test G: PBKS extra all-rounder closed
+  assert.equal(analyses.PBKS.requirements.paceAllRounder.status, "CLOSED", "Test G: PBKS paceAllRounder CLOSED");
+
   // 7. Run 2 complete 282-player simulations to verify all 10 teams participate & obey constraints
   const runSoldCounts: number[] = [];
   for (let run = 0; run < 2; run++) {

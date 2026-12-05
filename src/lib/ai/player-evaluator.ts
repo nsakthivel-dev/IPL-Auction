@@ -9,6 +9,7 @@ import {
 import { buildFranchisePursePlan } from "./purse-manager";
 import {
   getAuctionPlayerSubRoles,
+  matchPlayerToRequirements,
   type FranchiseSquadAnalysis,
 } from "./squad-analyzer";
 
@@ -147,7 +148,7 @@ export function evaluatePlayerForFranchise(
   const playerNormRole = normalizeRole(player.role);
   const rivalryCategories = classifyPlayerRivalryCategories(player, playerSubRoles);
 
-  // 1. Squad Role Requirement (30%)
+  // 1. Dynamic Squad Role Requirement (30%)
   let bestSubScore = 15;
   let bestSeverity: "critical" | "important" | "optional" | "covered" = "covered";
   for (const sr of playerSubRoles) {
@@ -157,7 +158,11 @@ export function evaluatePlayerForFranchise(
       bestSeverity = subAnalysis.severity;
     }
   }
-  const squadRequirementScore = Math.min(100, bestSubScore);
+  const reqMatch = matchPlayerToRequirements(analysis, player, playerSubRoles);
+  const squadRequirementScore = Math.min(
+    100,
+    Math.round(bestSubScore * 0.45 + reqMatch.bestScore * 0.55)
+  );
 
   // 2. Player Quality, Age, Capabilities & Statistics (25%)
   const iplCaps = player.caps.ipl ?? 0;
@@ -279,11 +284,19 @@ export function evaluatePlayerForFranchise(
   // Target classification: Primary / Secondary / Emergency / Opportunistic / Avoid
   let targetTier: TargetTier = "avoid";
   const unexpectedScore = profile?.params.unexpectedBidding ?? 5;
-  if (hungerMult === 0 || (player.isOverseas && state.overseasSlots <= 0) || state.availableSlots <= 0) {
+  if (
+    hungerMult === 0 ||
+    (player.isOverseas && state.overseasSlots <= 0) ||
+    state.availableSlots <= 0 ||
+    (reqMatch.isDuplicatedRole && !(state.availableSlots <= 2 && remainingPool.length <= 12))
+  ) {
     targetTier = "avoid";
-  } else if (hungerScore >= 7.5 && (bestSeverity === "critical" || hungerMult >= 1.3)) {
+  } else if (
+    reqMatch.bestStatus === "CRITICAL" ||
+    (hungerScore >= 7.5 && (bestSeverity === "critical" || hungerMult >= 1.3))
+  ) {
     targetTier = "primary";
-  } else if (hungerScore >= 5.5) {
+  } else if (reqMatch.bestStatus === "HIGH" || hungerScore >= 5.5) {
     targetTier = "secondary";
   } else if (state.availableSlots <= 2 && remainingPool.length <= 12) {
     targetTier = "emergency";
@@ -383,12 +396,19 @@ export function evaluatePlayerForFranchise(
 
   const aggression = profile?.aggressionMultiplier ?? 1.0;
   const riskMult = 0.88 + (riskTolerance / 10) * 0.24;
-  const budgetCapByBucket =
+  const criticalProtectionCap =
+    reqMatch.hasUnfilledCriticalElsewhere && reqMatch.bestStatus !== "CRITICAL"
+      ? roundCr(pursePlan.deployablePurseCr * 0.35)
+      : pursePlan.priorityBudgetCr;
+
+  const budgetCapByBucket = Math.min(
+    criticalProtectionCap,
     tacticalPriority === "critical"
       ? pursePlan.priorityBudgetCr
       : tacticalPriority === "important"
       ? Math.max(pursePlan.backupBudgetCr, pursePlan.priorityBudgetCr * 0.65)
-      : pursePlan.backupBudgetCr * 0.55;
+      : pursePlan.backupBudgetCr * 0.55
+  );
 
   const shareCap = roundCr(
     pursePlan.remainingPurseCr * (profile?.maxSinglePlayerPurseShare ?? 0.45)
