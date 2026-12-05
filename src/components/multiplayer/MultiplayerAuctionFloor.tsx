@@ -511,18 +511,18 @@ export function MultiplayerAuctionFloor({
                 </div>
               )}
 
-              {/* B. MAIN PLAYER INFORMATION (COMPACT, SPACE-EFFICIENT LAYOUT) */}
+              {/* B. MAIN PLAYER INFORMATION (EXPANDED PORTRAIT + BALANCED PROFILE + STATS) */}
               <div
                 key={currentPlayer.id}
-                className="animate-lot-enter relative flex flex-col justify-between gap-2.5 overflow-y-auto p-3 xl:min-h-0 xl:flex-1 2xl:p-4"
+                className="animate-lot-enter relative flex flex-col gap-3 overflow-y-auto p-3.5 xl:min-h-0 xl:flex-1 2xl:p-4"
               >
-                {/* TOP: PHOTOGRAPH (LEFT) + IDENTITY DETAILS (RIGHT) */}
-                <div className="grid items-center gap-3 sm:grid-cols-12">
+                {/* TOP: EXPANDED PHOTOGRAPH (LEFT) + IDENTITY DETAILS (RIGHT) */}
+                <div className="grid flex-1 gap-3.5 sm:grid-cols-12 sm:items-stretch xl:min-h-0">
                   <button
                     type="button"
                     onClick={() => onInspectPlayer({ kind: "auction", data: currentPlayer })}
                     title="View full player analytics"
-                    className="group relative mx-auto h-36 w-32 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-4 sm:h-40 sm:w-full 2xl:h-44"
+                    className="group relative mx-auto h-56 w-44 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-5 sm:h-full sm:min-h-[210px] sm:w-full"
                   >
                     <img
                       src={imgSrc}
@@ -532,7 +532,7 @@ export function MultiplayerAuctionFloor({
                     />
                   </button>
 
-                  <div className="min-w-0 space-y-1.5 sm:col-span-8">
+                  <div className="flex min-w-0 flex-col justify-center gap-2.5 sm:col-span-7">
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.12em]">
                       <span className="text-amber-400">{currentPlayer.role}</span>
                       <span className="text-slate-600">•</span>
@@ -549,44 +549,70 @@ export function MultiplayerAuctionFloor({
                       </span>
                     </div>
 
-                    <h2 className="font-display truncate text-2xl font-extrabold uppercase leading-tight tracking-tight text-[#f5f2eb] sm:text-3xl">
+                    <h2 className="font-display text-2xl font-extrabold uppercase leading-[1.05] tracking-tight text-[#f5f2eb] sm:text-3xl 2xl:text-4xl">
                       {currentPlayer.name}
                     </h2>
 
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-white/[0.08] pt-1.5 text-xs text-slate-300">
+                    <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-white/[0.08] pt-2.5 text-xs">
                       <div>
-                        <span className="text-[10px] uppercase tracking-wider text-slate-500">Age: </span>
-                        <span className="font-semibold text-white">{currentPlayer.age}</span>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          Age
+                        </div>
+                        <div className="mt-0.5 font-bold text-white">{currentPlayer.age} yrs</div>
                       </div>
                       <div>
-                        <span className="text-[10px] uppercase tracking-wider text-slate-500">Set: </span>
-                        <span className="font-mono font-semibold text-sky-300">
-                          {currentPlayer.setNo} ({currentPlayer.setCode})
-                        </span>
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          Auction Set
+                        </div>
+                        <div className="mt-0.5 font-mono font-bold text-sky-300">
+                          Set {currentPlayer.setNo} ({currentPlayer.setCode})
+                        </div>
                       </div>
-                      <div className="truncate">
-                        <span className="text-[10px] uppercase tracking-wider text-slate-500">Bat: </span>
-                        <span className="font-medium text-slate-200">{currentPlayer.battingHand || "N/A"}</span>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          Batting Style
+                        </div>
+                        <div className="mt-0.5 truncate font-semibold text-slate-200">
+                          {currentPlayer.battingHand || "N/A"}
+                        </div>
                       </div>
-                      <div className="truncate">
-                        <span className="text-[10px] uppercase tracking-wider text-slate-500">Bowl: </span>
-                        <span className="font-medium text-slate-200">{currentPlayer.bowlingStyle || "N/A"}</span>
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                          Bowling Style
+                        </div>
+                        <div className="mt-0.5 truncate font-semibold text-slate-200">
+                          {currentPlayer.bowlingStyle || "N/A"}
+                        </div>
                       </div>
                       {currentPlayer.ipl2026Team && (
-                        <div className="col-span-2">
-                          <span className="text-[10px] uppercase tracking-wider text-slate-500">IPL 2026 Team: </span>
-                          <span className="font-bold text-amber-300">{currentPlayer.ipl2026Team}</span>
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            IPL 2026 Team
+                          </div>
+                          <div className="mt-0.5 font-bold text-amber-300">
+                            {currentPlayer.ipl2026Team}
+                          </div>
+                        </div>
+                      )}
+                      {currentPlayer.stateAssociation && (
+                        <div>
+                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                            Association
+                          </div>
+                          <div className="mt-0.5 font-semibold text-slate-200">
+                            {currentPlayer.stateAssociation}
+                          </div>
                         </div>
                       )}
                     </div>
                   </div>
                 </div>
 
-                {/* MIDDLE: IPL & T20I CAREER STATISTICS */}
+                {/* MIDDLE: EXPANDED IPL & T20I CAREER STATISTICS */}
                 <PlayerCareerStatsGrid player={currentPlayer} />
 
                 {/* BOTTOM: LIVE BIDDING SCOREBOARD */}
-                <div className="space-y-2">
+                <div className="shrink-0 space-y-2">
                   <div className="grid grid-cols-3 items-center gap-2 border border-white/[0.1] bg-[#0b0c10] px-3 py-2 2xl:px-3.5 2xl:py-2.5">
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">

@@ -22,23 +22,25 @@ function fmtSr(val: number | "N/A" | undefined): string {
 function FormatStatBlock({
   title,
   accentClass,
+  borderClass,
   stats,
   extraLabel,
 }: {
   title: string;
   accentClass: string;
+  borderClass: string;
   stats?: FormatCareerStats;
   extraLabel?: string | null;
 }) {
   const status = stats?.verificationStatus;
   return (
-    <div className="border border-white/[0.08] bg-[#080c16] px-2.5 py-2">
-      <div className="flex items-center justify-between gap-1.5">
-        <span className={`text-[10px] font-extrabold uppercase tracking-[0.12em] ${accentClass}`}>
+    <div className={`border ${borderClass} bg-[#070b15] px-3.5 py-2.5`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className={`text-[11px] font-extrabold uppercase tracking-[0.14em] ${accentClass}`}>
           {title}
         </span>
         {extraLabel ? (
-          <span className="font-mono text-[10px] font-semibold text-slate-400">
+          <span className="font-mono text-[10px] font-semibold text-slate-300">
             {extraLabel}
           </span>
         ) : status ? (
@@ -57,28 +59,28 @@ function FormatStatBlock({
         ) : null}
       </div>
 
-      <div className="mt-1.5 grid grid-cols-3 gap-1.5 border-t border-white/[0.06] pt-1.5">
+      <div className="mt-2 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-2">
         <div>
-          <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Matches
           </div>
-          <div className="font-mono text-sm font-extrabold tabular-nums text-white 2xl:text-base">
+          <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
             {fmtInt(stats?.matches)}
           </div>
         </div>
-        <div className="border-l border-white/[0.06] pl-2">
-          <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="border-l border-white/[0.08] pl-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Runs
           </div>
-          <div className="font-mono text-sm font-extrabold tabular-nums text-white 2xl:text-base">
+          <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
             {fmtInt(stats?.runs)}
           </div>
         </div>
-        <div className="border-l border-white/[0.06] pl-2">
-          <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="border-l border-white/[0.08] pl-2.5">
+          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Strike Rate
           </div>
-          <div className="font-mono text-sm font-extrabold tabular-nums text-white 2xl:text-base">
+          <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
             {fmtSr(stats?.battingStrikeRate)}
           </div>
         </div>
@@ -95,16 +97,18 @@ export function PlayerCareerStatsGrid({ player }: Props) {
       : null;
 
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+    <div className="grid shrink-0 grid-cols-1 gap-2.5 sm:grid-cols-2">
       <FormatStatBlock
         title="IPL Career"
         accentClass="text-amber-400"
+        borderClass="border-amber-400/25"
         stats={cs?.ipl}
         extraLabel={ipl2026Extra}
       />
       <FormatStatBlock
         title="T20I Career"
         accentClass="text-sky-400"
+        borderClass="border-sky-400/25"
         stats={cs?.t20i}
       />
     </div>
