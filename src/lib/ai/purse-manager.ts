@@ -1,8 +1,8 @@
 import { roundCr } from "@/lib/auction-engine";
-import type { FranchiseRuntimeState } from "@/lib/types";
+import type { AuctionPlayer, FranchiseRuntimeState } from "@/lib/types";
 import type { FranchiseSquadAnalysis } from "./squad-analyzer";
 
-const MIN_BASE_PRICE_CR = 0.3; // ₹30 L
+const DEFAULT_MIN_BASE_PRICE_CR = 0.3; // ₹30 L
 const MIN_SQUAD_TARGET = 18;
 
 export interface FranchisePursePlan {
@@ -14,6 +14,8 @@ export interface FranchisePursePlan {
   availableSlots: number;
   overseasSlots: number;
   reservedBudgetCr: number;
+  deployablePurseCr: number;
+  financialPressure: number; // 0.0 (abundant) to 1.0 (tight)
   priorityBudgetCr: number;
   backupBudgetCr: number;
   finalRoundBudgetCr: number;
@@ -21,35 +23,61 @@ export interface FranchisePursePlan {
 }
 
 /**
- * Computes a three-bucket strategic spending plan (Priority / Backup / Final-Round)
- * without dividing purse equally across slots, while protecting minimum squad completion.
+ * Computes a dynamic single-purse financial plan (no fixed role budgets)
+ * that recalculates minimum squad-completion reserve and financial pressure
+ * after every auction event.
  */
 export function buildFranchisePursePlan(
   state: FranchiseRuntimeState,
-  analysis: FranchiseSquadAnalysis
+  analysis: FranchiseSquadAnalysis,
+  remainingPool?: AuctionPlayer[]
 ): FranchisePursePlan {
-  const minSlotsNeeded = Math.max(0, MIN_SQUAD_TARGET - state.totalPlayers);
-  const minCompletionReserve = roundCr(minSlotsNeeded * MIN_BASE_PRICE_CR);
+  // Determine lowest available base price in the remaining pool (if available)
+  let minPoolBaseCr = DEFAULT_MIN_BASE_PRICE_CR;
+  if (remainingPool && remainingPool.length > 0) {
+    const eligiblePool =
+      state.overseasSlots <= 0
+        ? remainingPool.filter((p) => !p.isOverseas)
+        : remainingPool;
+    if (eligiblePool.length > 0) {
+      minPoolBaseCr = Math.min(...eligiblePool.map((p) => p.reservePriceCr));
+    }
+  }
+  minPoolBaseCr = Math.max(DEFAULT_MIN_BASE_PRICE_CR, minPoolBaseCr);
 
-  // Also keep a small buffer for remaining open slots beyond minimum 18
+  const minSlotsNeeded = Math.max(0, MIN_SQUAD_TARGET - state.totalPlayers);
+  const minCompletionReserve = roundCr(minSlotsNeeded * minPoolBaseCr);
+
+  // Small buffer for remaining open slots beyond minimum 18
   const extraSlots = Math.max(0, state.availableSlots - minSlotsNeeded);
-  const finalRoundBuffer = roundCr(Math.min(state.purseRemainingCr * 0.12, extraSlots * 0.25));
+  const finalRoundBuffer = roundCr(
+    Math.min(state.purseRemainingCr * 0.1, extraSlots * 0.25)
+  );
   const finalRoundBudgetCr = roundCr(minCompletionReserve + finalRoundBuffer);
 
-  const deployable = Math.max(0, roundCr(state.purseRemainingCr - finalRoundBudgetCr));
+  const deployablePurseCr = Math.max(
+    0,
+    roundCr(state.purseRemainingCr - finalRoundBudgetCr)
+  );
 
-  // Allocate deployable funds dynamically based on critical/important weakness count
-  const criticalCount = analysis.criticalWeaknesses.length;
-  const importantCount = analysis.importantWeaknesses.length;
-  const priorityShare =
-    criticalCount >= 2 ? 0.68 : criticalCount === 1 || importantCount >= 2 ? 0.55 : 0.38;
+  // Dynamic financial pressure based on deployable purse per remaining critical/important need
+  const activeNeedCount = Math.max(
+    1,
+    analysis.criticalWeaknesses.length * 1.5 + analysis.importantWeaknesses.length
+  );
+  const avgPerNeedCr = deployablePurseCr / activeNeedCount;
+  const financialPressure = Math.max(
+    0,
+    Math.min(1, Number((1 - avgPerNeedCr / 10).toFixed(2)))
+  );
 
-  const priorityBudgetCr = roundCr(deployable * priorityShare);
-  const backupBudgetCr = roundCr(deployable - priorityBudgetCr);
+  // Flexible overall-purse deployment ceiling (not a role budget)
+  const priorityBudgetCr = deployablePurseCr;
+  const backupBudgetCr = roundCr(deployablePurseCr * 0.65);
 
-  // Max affordable for any single player must still leave ₹30L per remaining min-squad slot
+  // Max affordable for any single player must always protect minimum squad completion
   const slotsNeededAfterOne = Math.max(0, MIN_SQUAD_TARGET - (state.totalPlayers + 1));
-  const reservedAfterOne = roundCr(slotsNeededAfterOne * MIN_BASE_PRICE_CR);
+  const reservedAfterOne = roundCr(slotsNeededAfterOne * minPoolBaseCr);
   const maxAffordableBidCr = Math.max(
     0,
     roundCr(state.purseRemainingCr - reservedAfterOne)
@@ -64,6 +92,8 @@ export function buildFranchisePursePlan(
     availableSlots: state.availableSlots,
     overseasSlots: state.overseasSlots,
     reservedBudgetCr: minCompletionReserve,
+    deployablePurseCr,
+    financialPressure,
     priorityBudgetCr,
     backupBudgetCr,
     finalRoundBudgetCr,

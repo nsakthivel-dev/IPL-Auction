@@ -17,9 +17,17 @@ export type AuctionRoomPhase =
   | "SOLD"
   | "UNSOLD";
 
+export type InternalBiddingDecision =
+  | "WAIT"
+  | "ENTER"
+  | "RAISE"
+  | "WITHDRAW"
+  | "OPPORTUNISTIC_BID";
+
 export interface FranchiseDecision {
   teamId: string;
   action: AiDecisionAction;
+  internalDecision?: InternalBiddingDecision;
   evaluation: PlayerEvaluation;
   reason: string;
   suggestedDelayMs: number;
@@ -83,7 +91,8 @@ export function evaluateAllAiFranchises(
       remainingPool,
       statsMap,
       resolvedAnalyses,
-      runtimeMap
+      runtimeMap,
+      leaderTeamId
     );
     const profile = FRANCHISE_TACTICAL_PROFILES[teamId];
 
@@ -126,13 +135,12 @@ export function evaluateAllAiFranchises(
     // Strategic ceiling check -> WITHDRAW
     if (nextBidCr > evaluation.maxStrategicBidCr) {
       const reason =
-        evaluation.maxStrategicBidCr === 0
-          ? evaluation.reasonSummary
-          : "Strategic max bid reached";
+        evaluation.maxStrategicBidCr === 0 ? evaluation.reasonSummary : "Withdrew";
       newlyWithdrawn.push({ teamId, reason });
       decisions[teamId] = {
         teamId,
         action: "WITHDRAW",
+        internalDecision: "WITHDRAW",
         evaluation,
         reason,
         suggestedDelayMs: 0,
@@ -140,49 +148,58 @@ export function evaluateAllAiFranchises(
       continue;
     }
 
-    // Entry style & WAIT behavior: patient/opportunistic/last-minute teams may wait early and enter late
+    // Personality-driven entry timing, patience, and rival price pressure
     const isOpening = currentBidCr === null;
-    const isPatientStyle =
-      profile?.entryStyle === "opportunistic" || profile?.entryStyle === "patient";
-    const isAggressive = profile?.personality.includes("aggressive") ?? false;
-    const isConservative = profile?.personality.includes("conservative") ?? false;
+    const patience = profile?.params.patience ?? 5;
+    const aggression = profile?.params.aggression ?? 5;
+    const pressureTendency = profile?.params.pricePressureTendency ?? 5;
+    const isHighPatience = patience >= 8;
+    const isAggressive = aggression >= 8;
+    const isConservative = (profile?.params.riskTolerance ?? 5) <= 3;
 
     const [minD, maxD] = profile?.delayRangeMs ?? [2500, 5500];
     const delayMs = Math.round(
-      (minD + Math.random() * (maxD - minD)) * (isAggressive ? 0.8 : 1.0)
+      (minD + Math.random() * (maxD - minD)) * (isAggressive ? 0.78 : 1.0)
     );
 
+    // High-patience teams (CSK, GT, RCB, RR) observe early and strike later
     const canWaitEarly =
       !isLateCall &&
-      isPatientStyle &&
-      evaluation.tacticalPriority !== "critical" &&
+      isHighPatience &&
+      evaluation.targetTier !== "primary" &&
       Object.keys(runtimeMap).length > 2;
 
-    if (canWaitEarly && ((isOpening && Math.random() < 0.35) || (!isOpening && Math.random() < 0.18))) {
+    const waitProb = isOpening
+      ? Math.min(0.65, patience * 0.055)
+      : Math.min(0.35, patience * 0.025);
+
+    if (canWaitEarly && Math.random() < waitProb) {
       waitingTeams.push(teamId);
       decisions[teamId] = {
         teamId,
         action: "WAIT",
+        internalDecision: "WAIT",
         evaluation,
-        reason: "Waiting for late entry opportunity",
+        reason: "Observing bidding",
         suggestedDelayMs: delayMs,
       };
       continue;
     }
 
     const headroom = evaluation.maxStrategicBidCr - nextBidCr;
-    // Conservative teams may hold back if headroom is razor-thin on non-critical targets
+    // Conservative teams (GT, RCB) withdraw/hold if headroom is razor-thin on non-primary targets
     if (
       isConservative &&
       !isLateCall &&
       headroom < 0.15 &&
-      evaluation.tacticalPriority !== "critical" &&
-      Math.random() < 0.25
+      evaluation.targetTier !== "primary" &&
+      Math.random() < 0.35
     ) {
       waitingTeams.push(teamId);
       decisions[teamId] = {
         teamId,
         action: "WAIT",
+        internalDecision: "WAIT",
         evaluation,
         reason: "Evaluating value margin",
         suggestedDelayMs: delayMs,
@@ -190,10 +207,24 @@ export function evaluateAllAiFranchises(
       continue;
     }
 
+    // Rival Price Pressure boost (genuine willingness to buy — never exceeds maxStrategicBidCr)
+    const rivalPressureBoost =
+      evaluation.isDisruptiveCandidate && headroom >= 0.25
+        ? Math.round(pressureTendency * 1.1)
+        : 0;
+
     const personalityBoost =
       (isAggressive ? 10 : 0) +
-      (isLateCall && isPatientStyle ? 12 : 0) +
-      (evaluation.tacticalPriority === "critical" ? 8 : 0);
+      (isLateCall && isHighPatience ? 14 : 0) +
+      (evaluation.targetTier === "primary" ? 10 : 0) +
+      rivalPressureBoost;
+
+    const internalDecision: InternalBiddingDecision =
+      evaluation.targetTier === "opportunistic"
+        ? "OPPORTUNISTIC_BID"
+        : isOpening
+        ? "ENTER"
+        : "RAISE";
 
     bidCandidates.push({
       teamId,
@@ -205,6 +236,7 @@ export function evaluateAllAiFranchises(
     decisions[teamId] = {
       teamId,
       action: "BID",
+      internalDecision,
       evaluation,
       reason: evaluation.reasonSummary,
       suggestedDelayMs: delayMs,
