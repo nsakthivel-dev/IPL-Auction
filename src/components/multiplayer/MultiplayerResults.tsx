@@ -10,9 +10,16 @@ import { FranchiseSquadCard } from "../results/FranchiseSquadCard";
 interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
+  isSoloMode?: boolean;
+  onResetAuction?: () => void;
 }
 
-export function MultiplayerResults({ snapshot, currentUserId }: Props) {
+export function MultiplayerResults({
+  snapshot,
+  currentUserId,
+  isSoloMode = false,
+  onResetAuction,
+}: Props) {
   const humanByTeam = new Map<string, string>();
   for (const p of snapshot.participants) {
     if (p.franchiseId) humanByTeam.set(p.franchiseId, p.displayName);
@@ -77,7 +84,7 @@ export function MultiplayerResults({ snapshot, currentUserId }: Props) {
             <span>TATA IPL 2027 • Final Auction Results</span>
           </div>
           <h1 className="font-display mt-1.5 text-3xl font-extrabold uppercase tracking-tight text-[#f5f2eb] sm:text-4xl">
-            ROOM {snapshot.roomCode} COMPLETE
+            {isSoloMode ? "SOLO AUCTION COMPLETE" : `ROOM ${snapshot.roomCode} COMPLETE`}
           </h1>
           <p className="font-mono mt-1 text-xs text-neutral-400">
             {snapshot.purchasedPlayers.length} sold • {snapshot.unsoldCount} unsold
@@ -88,20 +95,33 @@ export function MultiplayerResults({ snapshot, currentUserId }: Props) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Link
-            href={`/results/${snapshot.roomId}`}
-            className="inline-flex items-center gap-1.5 border border-[#e8a838]/50 bg-[#e8a838]/15 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8a838] hover:bg-[#e8a838]/25"
-          >
-            <span>Public Results Page</span>
-            <ArrowUpRight className="h-4 w-4" />
-          </Link>
-          <Link
-            href="/multiplayer"
-            className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
-          >
-            <PlusCircle className="h-4 w-4" />
-            Create New Room
-          </Link>
+          {!isSoloMode && (
+            <Link
+              href={`/results/${snapshot.roomId}`}
+              className="inline-flex items-center gap-1.5 border border-[#e8a838]/50 bg-[#e8a838]/15 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8a838] hover:bg-[#e8a838]/25"
+            >
+              <span>Public Results Page</span>
+              <ArrowUpRight className="h-4 w-4" />
+            </Link>
+          )}
+          {isSoloMode && onResetAuction ? (
+            <button
+              type="button"
+              onClick={onResetAuction}
+              className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
+            >
+              <PlusCircle className="h-4 w-4" />
+              Start New Auction
+            </button>
+          ) : (
+            <Link
+              href="/multiplayer"
+              className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
+            >
+              <PlusCircle className="h-4 w-4" />
+              Create New Room
+            </Link>
+          )}
           <Link
             href="/mode"
             className="inline-flex items-center gap-2 border border-white/15 bg-[#0b0c10] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:border-white/30"

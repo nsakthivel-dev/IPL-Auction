@@ -1,32 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Gavel,
-  FastForward,
-  RotateCcw,
-  SkipForward,
-  CheckCircle2,
-  XCircle,
-  Sparkles,
-  AlertTriangle,
-  Pause,
-  Play,
-  Volume2,
-  VolumeX,
-  Timer,
-  Clock,
-  ArrowRight,
-  Layers,
-} from "lucide-react";
+import { RotateCcw, Sparkles } from "lucide-react";
 import {
   buildFranchiseRuntimeMap,
-  canFranchiseBid,
   formatCr,
-  getNextBidAmount,
   roundCr,
 } from "@/lib/auction-engine";
-import { getActiveSetProgress, getSetCatalog } from "@/lib/set-manager";
 import { validatePurchase } from "@/lib/squad-rules";
 import {
   evaluateAllAiFranchises,
@@ -38,12 +18,15 @@ import {
   applyUserBid,
   createInitialLotState,
   getFranchiseLotStatuses,
-  stepAiAuction,
   type AuctionFeedItem,
   type AuctionStatePhase,
-  type FranchiseLotStatus,
   type LotMachineState,
 } from "@/lib/ai/state-machine";
+import type {
+  PublicRoomSnapshot,
+  RemainingSetPlayer,
+  SoldPlayerBidEntry,
+} from "@/lib/multiplayer/types";
 import type {
   AuctionPlayer,
   FranchiseRuntimeState,
@@ -52,7 +35,7 @@ import type {
 } from "@/lib/types";
 import type { SoloLotSnapshot } from "@/lib/solo-session";
 import type { InspectablePlayer } from "./PlayerAnalyticsModal";
-import { PlayerCareerStatsGrid } from "./PlayerCareerStatsGrid";
+import { MultiplayerAuctionFloor } from "./multiplayer/MultiplayerAuctionFloor";
 
 interface Props {
   userTeamId: string;
@@ -81,34 +64,6 @@ interface Props {
   onInspectPlayer: (p: InspectablePlayer) => void;
 }
 
-const PHASE_BADGE: Record<AuctionStatePhase, { label: string; cls: string }> = {
-  READY: { label: "READY", cls: "bg-slate-800 text-slate-300 border-slate-700" },
-  PLAYER_INTRODUCTION: { label: "PLAYER INTRO", cls: "bg-sky-500/20 text-sky-300 border-sky-500/40" },
-  COUNTDOWN: { label: "COUNTDOWN", cls: "bg-indigo-500/20 text-indigo-300 border-indigo-500/40" },
-  OPEN_FOR_BIDDING: { label: "BIDDING OPEN", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
-  BID_PROCESSING: { label: "BID PROCESSING", cls: "bg-amber-500/20 text-amber-300 border-amber-500/40" },
-  BID_UPDATE: { label: "BIDDING OPEN", cls: "bg-amber-500/25 text-amber-300 border-amber-500/50" },
-  GOING_ONCE: { label: "GOING ONCE", cls: "bg-orange-500/25 text-orange-300 border-orange-500/50" },
-  GOING_TWICE: { label: "GOING TWICE", cls: "bg-rose-500/25 text-rose-300 border-rose-500/50" },
-  FINAL_CALL: { label: "FINAL CALL", cls: "bg-rose-600/30 text-rose-200 border-rose-500 animate-pulse" },
-  SOLD: { label: "SOLD", cls: "bg-emerald-500/30 text-emerald-200 border-emerald-400" },
-  UNSOLD: { label: "UNSOLD", cls: "bg-rose-500/25 text-rose-200 border-rose-400" },
-  NEXT_PLAYER: { label: "NEXT PLAYER", cls: "bg-slate-800 text-slate-300 border-slate-700" },
-};
-
-const COMP_BADGE: Record<FranchiseLotStatus, string> = {
-  LEADING: "bg-amber-400 text-slate-950",
-  BIDDING: "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40",
-  WATCHING: "bg-sky-500/15 text-sky-300 border border-sky-500/30",
-  WITHDRAWN: "bg-slate-800 text-slate-400 border border-slate-700",
-  INELIGIBLE: "bg-rose-950/70 text-rose-300 border border-rose-900/70",
-};
-
-function formatTime(ts: number): string {
-  const d = new Date(ts);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
 function getPhaseDurationMs(phase: AuctionStatePhase): number {
   switch (phase) {
     case "PLAYER_INTRODUCTION":
@@ -133,7 +88,6 @@ export function AuctionFloor({
   runtimeMap,
   statsMap,
   auctionStarted,
-  totalRegisteredPlayers,
   auctionQueue,
   currentIndex,
   unsoldPool,
@@ -147,7 +101,6 @@ export function AuctionFloor({
   onAdvanceLot,
   onBatchResolve,
   onStartAcceleratedRound,
-  onResetAuction,
   onEndAuction,
   onInspectPlayer,
 }: Props) {
@@ -156,20 +109,12 @@ export function AuctionFloor({
     () => auctionQueue.slice(currentIndex + 1),
     [auctionQueue, currentIndex]
   );
-  const userState = runtimeMap[userTeamId];
 
-  const setCatalog = useMemo(() => getSetCatalog(auctionQueue), [auctionQueue]);
-  const setProgress = useMemo(
-    () => getActiveSetProgress(auctionQueue, currentIndex),
-    [auctionQueue, currentIndex]
-  );
-
-  const hasMatchingSnapshot =
-    Boolean(
-      auctionStarted &&
+  const hasMatchingSnapshot = Boolean(
+    auctionStarted &&
       currentPlayer &&
       initialLotSnapshot?.lot.player?.id === currentPlayer.id
-    );
+  );
 
   const [lot, setLot] = useState<LotMachineState>(() =>
     hasMatchingSnapshot && initialLotSnapshot
@@ -182,10 +127,6 @@ export function AuctionFloor({
   const [isPaused, setIsPaused] = useState<boolean>(() =>
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.isPaused : false
   );
-  const [soundEnabled, setSoundEnabled] = useState(true);
-  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
-  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
-  const [auctionCompletedEarly, setAuctionCompletedEarly] = useState(false);
   const [countdownMs, setCountdownMs] = useState<number>(() =>
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.countdownMs : 0
   );
@@ -193,9 +134,8 @@ export function AuctionFloor({
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.phaseDurationMs : 0
   );
   const [aiNextCheckMs, setAiNextCheckMs] = useState<number>(0);
-  const [imgSrc, setImgSrc] = useState<string>(
-    currentPlayer?.photoPath || "/assets/players/placeholder.svg"
-  );
+  const [currentLotBids, setCurrentLotBids] = useState<SoldPlayerBidEntry[]>([]);
+  const [soldBidHistories, setSoldBidHistories] = useState<Record<string, SoldPlayerBidEntry[]>>({});
 
   const resolvedLotIdRef = useRef<string | null>(
     hasMatchingSnapshot && initialLotSnapshot?.lot.resolved && currentPlayer
@@ -216,7 +156,7 @@ export function AuctionFloor({
     (item: Omit<AuctionFeedItem, "id" | "timestamp">) => {
       setFeed((prev) => [
         { ...item, id: `${Date.now()}-${Math.random()}`, timestamp: Date.now() },
-        ...prev,
+        ...prev.slice(0, 79),
       ]);
     },
     []
@@ -229,6 +169,7 @@ export function AuctionFloor({
       return;
     }
     resolvedLotIdRef.current = null;
+    setCurrentLotBids([]);
     if (!auctionStarted || !currentPlayer) {
       setLot(createInitialLotState(null));
       setFeed([]);
@@ -242,12 +183,11 @@ export function AuctionFloor({
     setCountdownMs(dur);
     setPhaseDurationMs(dur);
     setAiNextCheckMs(0);
-    setImgSrc(currentPlayer.photoPath || "/assets/players/placeholder.svg");
     setFeed([
       {
         id: `${Date.now()}-intro`,
         type: "INTRO",
-        message: `SET ${currentPlayer.setCode} • Lot #${currentPlayer.srNo}: ${currentPlayer.name} (${currentPlayer.role}) • Base ${formatCr(
+        message: `SET ${currentPlayer.setNo} • ${currentPlayer.setCode}: ${currentPlayer.name} (${currentPlayer.role}) • Base ${formatCr(
           currentPlayer.reservePriceCr
         )}`,
         timestamp: Date.now(),
@@ -266,36 +206,6 @@ export function AuctionFloor({
       isPaused,
     });
   }, [auctionStarted, lot, countdownMs, phaseDurationMs, feed, isPaused, onLotSnapshotChange]);
-
-  const nextBidCr = currentPlayer
-    ? getNextBidAmount(lot.currentBidCr, currentPlayer.reservePriceCr)
-    : 0;
-
-  const userValidation = useMemo(() => {
-    if (!auctionStarted) {
-      return { allowed: false, reason: "Click START AUCTION to begin" };
-    }
-    if (isPaused) {
-      return { allowed: false, reason: "Auction is paused" };
-    }
-    if (!currentPlayer || !userState || lot.resolved) {
-      return { allowed: false, reason: "Lot closed" };
-    }
-    if (lot.leaderTeamId === userTeamId) {
-      return { allowed: false, reason: "Your franchise holds the highest bid" };
-    }
-    if (lot.withdrawnTeams.includes(userTeamId)) {
-      return { allowed: false, reason: "You withdrew from this lot" };
-    }
-    if (
-      lot.phase === "READY" ||
-      lot.phase === "PLAYER_INTRODUCTION" ||
-      lot.phase === "COUNTDOWN"
-    ) {
-      return { allowed: false, reason: "Bidding opening shortly..." };
-    }
-    return canFranchiseBid(userState, currentPlayer, nextBidCr);
-  }, [auctionStarted, isPaused, currentPlayer, userState, lot, userTeamId, nextBidCr]);
 
   const lotStatuses = useMemo(
     () =>
@@ -321,15 +231,8 @@ export function AuctionFloor({
     ]
   );
 
-  const allRivalsOutOrIneligible = useMemo(() => {
-    return Object.entries(lotStatuses).every(
-      ([tid, info]) =>
-        tid === userTeamId || info.status === "WITHDRAWN" || info.status === "INELIGIBLE"
-    );
-  }, [lotStatuses, userTeamId]);
-
   const finalizeLot = useCallback(
-    (finalLot: LotMachineState) => {
+    (finalLot: LotMachineState, bidsForLot?: SoldPlayerBidEntry[]) => {
       if (!finalLot.player || resolvedLotIdRef.current === finalLot.player.id) return;
 
       if (finalLot.leaderTeamId && finalLot.currentBidCr !== null) {
@@ -337,7 +240,6 @@ export function AuctionFloor({
         const winPrice = finalLot.currentBidCr;
         const winState = runtimeMap[winTeam];
 
-        // Pre-hammer centralized validation before confirming sale
         const check = winState
           ? validatePurchase(winState, finalLot.player, winPrice)
           : { allowed: false, reason: "Unknown franchise" };
@@ -366,9 +268,18 @@ export function AuctionFloor({
         }
 
         resolvedLotIdRef.current = finalLot.player.id;
+        const finalHistory = bidsForLot ?? currentLotBids;
+        setSoldBidHistories((prev) => ({
+          ...prev,
+          [finalLot.player!.id]: finalHistory,
+        }));
         setCountdownMs(0);
-        setLot((prev) => ({ ...prev, phase: "SOLD", resolved: true }));
-        playGavelSound(soundEnabled, true);
+        setLot((prev) => ({
+          ...finalLot,
+          phase: "SOLD",
+          resolved: true,
+        }));
+        playGavelSound(true, true);
         appendFeed({
           type: "SOLD",
           teamId: winTeam,
@@ -379,45 +290,50 @@ export function AuctionFloor({
       } else {
         resolvedLotIdRef.current = finalLot.player.id;
         setCountdownMs(0);
-        setLot((prev) => ({ ...prev, phase: "UNSOLD", resolved: true }));
-        playGavelSound(soundEnabled, false);
+        setLot((prev) => ({ ...finalLot, phase: "UNSOLD", resolved: true }));
+        playGavelSound(true, false);
         appendFeed({
           type: "UNSOLD",
-          message: `${finalLot.player.name} goes UNSOLD`,
+          message: `${finalLot.player.name} goes UNSOLD.`,
         });
         onPlayerUnsold(finalLot.player);
       }
     },
-    [runtimeMap, soundEnabled, appendFeed, onPlayerSold, onPlayerUnsold]
+    [runtimeMap, currentLotBids, appendFeed, onPlayerSold, onPlayerUnsold]
   );
 
-  // Auto-advance after SOLD / UNSOLD
+  // Advance to next player automatically after SOLD/UNSOLD overlay
   useEffect(() => {
-    if (!auctionStarted || isPaused || !lot.resolved) return;
-    const t = setTimeout(() => {
+    if (!auctionStarted || !lot.resolved || isPaused) return;
+    if (lot.phase !== "SOLD" && lot.phase !== "UNSOLD") return;
+
+    const timer = setTimeout(() => {
       onAdvanceLot();
-    }, 1800);
-    return () => clearTimeout(t);
-  }, [auctionStarted, isPaused, lot.resolved, onAdvanceLot]);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [auctionStarted, lot.resolved, lot.phase, isPaused, onAdvanceLot]);
 
   const runAiStep = useCallback(
-    (advanceOnNoBid = true): boolean => {
+    (advanceOnNoBid: boolean): boolean => {
       if (!auctionStarted || isPaused || !lot.player || lot.resolved) return false;
 
-      const res = stepAiAuction(
-        lot,
+      const res = evaluateAllAiFranchises(
         runtimeMap,
         userTeamId,
+        lot.player,
         remainingPool,
+        lot.currentBidCr,
+        lot.leaderTeamId,
+        new Set(lot.withdrawnTeams),
         statsMap,
-        analysesCache
+        analysesCache,
+        lot.phase
       );
-      if (!res) return false;
 
       const newReasons: Record<string, string> = {};
       if (res.newlyWithdrawn.length > 0) {
         for (const w of res.newlyWithdrawn) {
-          newReasons[w.teamId] = w.reason;
+          newReasons[w.teamId] = "Withdrew";
           appendFeed({
             type: "WITHDRAW",
             teamId: w.teamId,
@@ -431,7 +347,7 @@ export function AuctionFloor({
         const inc =
           lot.currentBidCr === null ? amountCr : roundCr(amountCr - lot.currentBidCr);
         const isOpening = lot.currentBidCr === null;
-        playBidSound(soundEnabled);
+        playBidSound(true);
         appendFeed({
           type: "BID",
           teamId,
@@ -441,6 +357,15 @@ export function AuctionFloor({
             amountCr
           )}`,
         });
+        setCurrentLotBids((prev) => [
+          ...prev,
+          {
+            sequence: prev.length + 1,
+            teamId,
+            amountCr,
+            timestamp: Date.now(),
+          },
+        ]);
         const dur = getPhaseDurationMs("BID_UPDATE");
         setCountdownMs(dur);
         setPhaseDurationMs(dur);
@@ -508,7 +433,6 @@ export function AuctionFloor({
       remainingPool,
       statsMap,
       analysesCache,
-      soundEnabled,
       appendFeed,
       finalizeLot,
     ]
@@ -519,10 +443,7 @@ export function AuctionFloor({
     if (!auctionStarted || !currentPlayer || isPaused || lot.resolved) return;
 
     const tick = setInterval(() => {
-      setCountdownMs((prev) => {
-        if (prev > 100) return prev - 100;
-        return 0;
-      });
+      setCountdownMs((prev) => (prev > 100 ? prev - 100 : 0));
       setAiNextCheckMs((prev) => (prev > 100 ? prev - 100 : 0));
     }, 100);
 
@@ -533,16 +454,15 @@ export function AuctionFloor({
   useEffect(() => {
     if (!auctionStarted || !currentPlayer || isPaused || lot.resolved) return;
 
-    // Periodic varied AI check during OPEN_FOR_BIDDING / BID_UPDATE
     if (
       (lot.phase === "OPEN_FOR_BIDDING" || lot.phase === "BID_UPDATE") &&
       aiNextCheckMs === 0 &&
       countdownMs > 0 &&
-      countdownMs <= phaseDurationMs - 900
+      countdownMs <= phaseDurationMs - 800
     ) {
       const bidPlaced = runAiStep(false);
       if (!bidPlaced) {
-        setAiNextCheckMs(1200);
+        setAiNextCheckMs(1100);
       }
       return;
     }
@@ -553,7 +473,7 @@ export function AuctionFloor({
       const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
       setCountdownMs(dur);
       setPhaseDurationMs(dur);
-      setAiNextCheckMs(800);
+      setAiNextCheckMs(750);
       setLot((prev) => ({ ...prev, phase: "OPEN_FOR_BIDDING" }));
       return;
     }
@@ -564,7 +484,6 @@ export function AuctionFloor({
     }
 
     if (lot.phase === "GOING_ONCE") {
-      // Allow late-entry AI competitors one chance before GOING_TWICE
       const lateBid = runAiStep(false);
       if (lateBid) return;
       appendFeed({
@@ -580,14 +499,14 @@ export function AuctionFloor({
     }
 
     if (lot.phase === "GOING_TWICE") {
-      // Allow last-second AI competitors one final chance before FINAL_CALL
       const lastSecondBid = runAiStep(false);
       if (lastSecondBid) return;
       appendFeed({
         type: "FINAL_CALL",
         teamId: lot.leaderTeamId ?? undefined,
-        message: `Final call${lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
-          }...`,
+        message: `Final call${
+          lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
+        }...`,
       });
       const dur = getPhaseDurationMs("FINAL_CALL");
       setCountdownMs(dur);
@@ -612,6 +531,8 @@ export function AuctionFloor({
     finalizeLot,
   ]);
 
+  const userState = runtimeMap[userTeamId];
+
   const handleUserBid = () => {
     if (!userState || !auctionStarted || isPaused) return;
     const res = applyUserBid(lot, userState, userTeamId, {
@@ -621,7 +542,7 @@ export function AuctionFloor({
     if (!res.ok) return;
 
     const isOpening = lot.currentBidCr === null;
-    playBidSound(soundEnabled);
+    playBidSound(true);
     appendFeed({
       type: "BID",
       teamId: userTeamId,
@@ -631,10 +552,19 @@ export function AuctionFloor({
         res.amountCr
       )}`,
     });
+    setCurrentLotBids((prev) => [
+      ...prev,
+      {
+        sequence: prev.length + 1,
+        teamId: userTeamId,
+        amountCr: res.amountCr,
+        timestamp: Date.now(),
+      },
+    ]);
     const dur = getPhaseDurationMs("BID_UPDATE");
     setCountdownMs(dur);
     setPhaseDurationMs(dur);
-    setAiNextCheckMs(1100);
+    setAiNextCheckMs(1000);
     setLot(res.nextLot);
   };
 
@@ -681,6 +611,7 @@ export function AuctionFloor({
     let leader = lot.leaderTeamId;
     const teamBids = { ...lot.teamBids };
     let bidCount = lot.bidCount;
+    const nextBids = [...currentLotBids];
 
     for (let step = 0; step < 75; step++) {
       const res = evaluateAllAiFranchises(
@@ -702,6 +633,12 @@ export function AuctionFloor({
       leader = res.winningBid.teamId;
       teamBids[leader] = currentBid;
       bidCount += 1;
+      nextBids.push({
+        sequence: nextBids.length + 1,
+        teamId: leader,
+        amountCr: currentBid,
+        timestamp: Date.now(),
+      });
     }
 
     const resolvedLot: LotMachineState = {
@@ -713,46 +650,19 @@ export function AuctionFloor({
       withdrawnTeams: Array.from(withdrawn),
       withdrawnReasons: { ...lot.withdrawnReasons, [userTeamId]: "Skipped" },
     };
-    finalizeLot(resolvedLot);
+    finalizeLot(resolvedLot, nextBids);
   };
 
-  const canHammerLot =
-    auctionStarted &&
-    !isPaused &&
-    !lot.resolved &&
-    (lot.phase === "GOING_ONCE" ||
-      lot.phase === "GOING_TWICE" ||
-      lot.phase === "FINAL_CALL" ||
-      allRivalsOutOrIneligible);
-
-  const handleHammerLot = () => {
-    if (!canHammerLot) return;
-    finalizeLot(lot);
-  };
-
-  const handleResetClick = () => {
-    const hasProgress =
-      auctionStarted || currentIndex > 0 || purchasedPlayers.length > 0 || unsoldPool.length > 0;
-    if (hasProgress) {
-      setConfirmResetOpen(true);
-      return;
+  const handleSkipSet = () => {
+    if (!currentPlayer || !auctionStarted || isPaused) return;
+    let count = 0;
+    for (let i = currentIndex; i < auctionQueue.length; i++) {
+      if (auctionQueue[i].setNo !== currentPlayer.setNo) break;
+      count++;
     }
-    setIsPaused(false);
-    setAuctionCompletedEarly(false);
-    onResetAuction();
-  };
+    if (count === 0) return;
 
-  const confirmReset = () => {
-    setConfirmResetOpen(false);
-    setIsPaused(false);
-    setAuctionCompletedEarly(false);
-    onResetAuction();
-  };
-
-  const handleBatchSimulate = (count: number) => {
     const slice = auctionQueue.slice(currentIndex, currentIndex + count);
-    if (slice.length === 0) return;
-
     const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
     const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
     let runningPurchased = [...purchasedPlayers];
@@ -789,929 +699,165 @@ export function AuctionFloor({
     onBatchResolve(soldBatch, unsoldBatch);
   };
 
-  const handleSkipSet = () => {
-    if (!currentPlayer || !auctionStarted || isPaused) return;
-    let count = 0;
-    for (let i = currentIndex; i < auctionQueue.length; i++) {
-      if (auctionQueue[i].setNo !== currentPlayer.setNo) break;
-      count++;
+  const remainingSetPlayers: RemainingSetPlayer[] = useMemo(() => {
+    if (!currentPlayer) return [];
+    const processedIds = new Set<string>([
+      ...purchasedPlayers.map((p) => p.id),
+      ...unsoldPool.map((p) => p.id),
+    ]);
+    const list: RemainingSetPlayer[] = [];
+    for (let i = currentIndex + 1; i < auctionQueue.length; i++) {
+      const p = auctionQueue[i];
+      if (!p || p.setNo !== currentPlayer.setNo || processedIds.has(p.id)) continue;
+      list.push({
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        country: p.country,
+        isOverseas: p.isOverseas,
+        reservePriceCr: p.reservePriceCr,
+        photoPath: p.photoPath || "/assets/players/placeholder.svg",
+        setNo: p.setNo,
+        setCode: p.setCode,
+      });
     }
-    if (count > 0) {
-      handleBatchSimulate(count);
-    }
-  };
+    list.sort((a, b) => a.name.localeCompare(b.name));
+    return list;
+  }, [currentPlayer, currentIndex, auctionQueue, purchasedPlayers, unsoldPool]);
 
-  const auctionFinished =
-    auctionStarted && (currentIndex >= auctionQueue.length || auctionCompletedEarly);
-  const phaseBadge = PHASE_BADGE[lot.phase];
-  const countdownSec = (countdownMs / 1000).toFixed(1);
-  const countdownPct =
-    phaseDurationMs > 0
-      ? Math.max(0, Math.min(100, Math.round((countdownMs / phaseDurationMs) * 100)))
-      : 0;
-  const firstSet = setCatalog[0] ?? null;
+  const initialPreviewPlayer = !auctionStarted ? auctionQueue[0] ?? null : null;
+
+  const soloSnapshot: PublicRoomSnapshot = useMemo(() => {
+    const bots = Object.keys(runtimeMap)
+      .filter((fid) => fid !== userTeamId)
+      .map((fid) => ({ franchiseId: fid, addedAt: 0 }));
+
+    return {
+      roomId: "solo-room",
+      roomCode: "SOLO",
+      hostUserId: "solo-user",
+      status: !auctionStarted ? "STARTING" : isPaused ? "PAUSED" : "LIVE",
+      maxHumans: 1,
+      visibility: "PRIVATE",
+      paceMode: "realistic",
+      participants: [
+        {
+          userId: "solo-user",
+          displayName: "You",
+          avatar: "🏏",
+          franchiseId: userTeamId,
+          isHost: true,
+          isReady: true,
+          isConnected: true,
+          joinedAt: 0,
+        },
+      ],
+      bots,
+      chat: [],
+      runtimeMap,
+      currentPlayer: auctionStarted ? currentPlayer : initialPreviewPlayer,
+      totalQueueCount: auctionQueue.length,
+      currentIndex,
+      round,
+      lot: auctionStarted ? lot : createInitialLotState(initialPreviewPlayer),
+      lotStatuses,
+      countdownMs,
+      phaseDurationMs,
+      purchasedPlayers,
+      soldBidHistories,
+      remainingSetPlayers,
+      unsoldCount: unsoldPool.length,
+      skippedCount: 0,
+      notAuctionedCount: 0,
+      unsoldIds: unsoldPool.map((p) => p.id),
+      skippedIds: [],
+      notAuctionedIds: [],
+      aiOnlySetNo: null,
+      aiOnlySetCode: null,
+      aiOnlySetName: null,
+      userSkippedTeams: [],
+      skipPoll: null,
+      feed,
+      canStart: true,
+      startBlockedReason: null,
+      createdAt: 0,
+      updatedAt: Date.now(),
+    };
+  }, [
+    runtimeMap,
+    userTeamId,
+    auctionStarted,
+    isPaused,
+    currentPlayer,
+    initialPreviewPlayer,
+    auctionQueue.length,
+    currentIndex,
+    round,
+    lot,
+    lotStatuses,
+    countdownMs,
+    phaseDurationMs,
+    purchasedPlayers,
+    soldBidHistories,
+    remainingSetPlayers,
+    unsoldPool,
+    feed,
+  ]);
+
+  // Accelerated round gate when initial pool finishes with unsold players
+  if (auctionStarted && currentIndex >= auctionQueue.length && round === "initial" && unsoldPool.length > 0) {
+    return (
+      <div className="flex flex-1 items-center justify-center py-8">
+        <div className="w-full max-w-2xl border border-white/[0.12] bg-[#12141a] p-8 text-center">
+          <Sparkles className="mx-auto h-10 w-10 text-amber-400" />
+          <h2 className="font-display mt-3 text-2xl font-extrabold uppercase text-white">
+            Initial Auction Pool Complete
+          </h2>
+          <p className="mt-2 text-sm text-slate-400">
+            {purchasedPlayers.length} players sold • {unsoldPool.length} players unsold • Total League Spend{" "}
+            <strong className="text-amber-400">
+              {formatCr(roundCr(purchasedPlayers.reduce((sum, p) => sum + p.soldPriceCr, 0)))}
+            </strong>
+          </p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button
+              onClick={onStartAcceleratedRound}
+              className="inline-flex items-center gap-2 bg-[#e8a838] px-6 py-3 text-xs font-black uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
+            >
+              <RotateCcw className="h-4 w-4" />
+              Start Accelerated Re-Entry ({unsoldPool.length} Unsold)
+            </button>
+            <button
+              onClick={() => onEndAuction?.()}
+              className="inline-flex items-center gap-2 border border-white/15 bg-[#0b0c10] px-5 py-3 text-xs font-bold uppercase tracking-wider text-slate-200 hover:border-white/30"
+            >
+              Finish Auction & View Results
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-4">
-      {/* IN-UI RESET CONFIRMATION BAR */}
-      {confirmResetOpen && (
-        <div className="flex flex-wrap items-center justify-between gap-3 border border-rose-500/50 bg-rose-950/60 px-4 py-3 text-xs">
-          <div className="flex items-center gap-2 font-semibold text-rose-200">
-            <AlertTriangle className="h-4 w-4 text-rose-400" />
-            <span>
-              Reset the entire IPL 2027 Auction? All purchases, unsold records, and purse changes will be cleared.
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setConfirmResetOpen(false)}
-              className="border border-slate-600 bg-slate-800 px-3 py-1.5 font-bold text-slate-200 hover:bg-slate-700"
-            >
-              Cancel
-            </button>
-            <button
-              onClick={confirmReset}
-              className="bg-rose-500 px-3 py-1.5 font-extrabold text-white hover:bg-rose-400"
-            >
-              Confirm Reset
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* COMPACT AUCTION CONTROL BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-white/10 bg-[#090f1d] px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-amber-400">
-            <Gavel className="h-3.5 w-3.5" />
-            {round === "initial" ? "Official Auction" : "Accelerated Round"}
-          </span>
-
-          {auctionStarted && setProgress && !auctionFinished && (
-            <span className="inline-flex items-center gap-1 border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-300">
-              <Layers className="h-3 w-3" />
-              SET {setProgress.setNo} • {setProgress.setCode} ({setProgress.indexInSet}/{setProgress.totalInSet})
-            </span>
-          )}
-
-          <span className="text-slate-400">
-            Lot{" "}
-            <strong className="text-white">
-              {auctionStarted ? Math.min(currentIndex + 1, auctionQueue.length) : 0}
-            </strong>{" "}
-            / <strong className="text-white">{auctionQueue.length}</strong>
-          </span>
-
-          <span className="hidden text-slate-400 sm:inline">
-            Sold <strong className="text-emerald-400">{purchasedPlayers.length}</strong> • Unsold{" "}
-            <strong className="text-rose-400">{unsoldPool.length}</strong>
-          </span>
-
-          {auctionStarted && !auctionFinished && (
-            <span
-              className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${isPaused
-                  ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
-                  : phaseBadge.cls
-                }`}
-            >
-              {isPaused ? "PAUSED" : phaseBadge.label}
-            </span>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!auctionStarted ? (
-            <button
-              onClick={onStartAuction}
-              className="inline-flex items-center gap-1.5 bg-amber-400 px-3.5 py-1.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Start Auction
-            </button>
-          ) : (
-            !auctionFinished && (
-              <>
-                <button
-                  onClick={() => setIsPaused((p) => !p)}
-                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${isPaused
-                      ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
-                      : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                    }`}
-                >
-                  {isPaused ? (
-                    <>
-                      <Play className="h-3 w-3" />
-                      Resume Auction
-                    </>
-                  ) : (
-                    <>
-                      <Pause className="h-3 w-3" />
-                      Pause Auction
-                    </>
-                  )}
-                </button>
-
-                <button
-                  onClick={handleSkipSet}
-                  disabled={isPaused || !currentPlayer}
-                  className="inline-flex items-center gap-1 border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
-                  title="Skip the remaining players in this set immediately using AI strategy"
-                >
-                  <SkipForward className="h-3 w-3" />
-                  Skip Set
-                </button>
-
-                <button
-                  onClick={() => handleBatchSimulate(10)}
-                  disabled={isPaused}
-                  className="inline-flex items-center gap-1 border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-                >
-                  <FastForward className="h-3 w-3 text-sky-400" />
-                  Sim 10
-                </button>
-
-                <button
-                  onClick={() => handleBatchSimulate(auctionQueue.length - currentIndex)}
-                  disabled={isPaused}
-                  className="inline-flex items-center gap-1 border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-                >
-                  <SkipForward className="h-3 w-3 text-amber-400" />
-                  Sim All
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setConfirmEndOpen(true)}
-                  className="inline-flex items-center gap-1 border border-rose-500/60 bg-rose-600/20 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-rose-200 hover:bg-rose-600/35"
-                  title="End this auction and generate final squad results"
-                >
-                  <XCircle className="h-3 w-3" />
-                  End Auction
-                </button>
-              </>
-            )
-          )}
-
-          <button
-            onClick={() => setSoundEnabled((s) => !s)}
-            className="border border-slate-700 bg-slate-800/90 p-1.5 text-slate-200 hover:bg-slate-700"
-            title="Toggle sound"
-          >
-            {soundEnabled ? (
-              <Volume2 className="h-3 w-3 text-emerald-400" />
-            ) : (
-              <VolumeX className="h-3 w-3 text-slate-500" />
-            )}
-          </button>
-
-          <button
-            onClick={handleResetClick}
-            className="inline-flex items-center gap-1 border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-800"
-          >
-            <RotateCcw className="h-3 w-3" />
-            Reset
-          </button>
-        </div>
-      </div>
-
-      {/* MAIN 2-COLUMN BROADCAST GRID: AREA A (Stage) + AREA B (All 10 Franchises Competition) */}
-      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-        {/* AREA A: CENTRAL AUCTION STAGE */}
-        <section className="space-y-4 lg:col-span-7">
-          {!auctionStarted ? (
-            <div className="border border-amber-400/30 bg-[#090f1d] p-8">
-              <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-5">
-                <div className="flex items-center gap-3.5">
-                  {userState?.franchise.logoPath && (
-                    <img
-                      src={userState.franchise.logoPath}
-                      alt={userTeamId}
-                      className="h-14 w-14 object-contain"
-                    />
-                  )}
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-widest text-amber-400">
-                      Selected Franchise
-                    </div>
-                    <h2 className="text-2xl font-black text-white">
-                      {userState?.franchise.name} ({userTeamId})
-                    </h2>
-                    <div className="mt-0.5 text-xs text-slate-400">
-                      Squad {userState?.totalPlayers}/25 • {userState?.overseasSlots} Overseas Slots Open
-                    </div>
-
-                    {auctionStarted &&
-                      (lot.phase === "GOING_ONCE" ||
-                        lot.phase === "GOING_TWICE" ||
-                        lot.phase === "FINAL_CALL" ||
-                        lot.phase === "SOLD" ||
-                        lot.phase === "UNSOLD") && (
-                        <div
-                          className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
-                              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                              : lot.phase === "UNSOLD"
-                                ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
-                                : lot.phase === "FINAL_CALL"
-                                  ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
-                                  : lot.phase === "GOING_TWICE"
-                                    ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-                                    : "border-orange-500/50 bg-orange-500/15 text-orange-200"
-                            }`}
-                        >
-                          <span>
-                            {lot.phase === "GOING_ONCE"
-                              ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                              : lot.phase === "GOING_TWICE"
-                                ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                                : lot.phase === "FINAL_CALL"
-                                  ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
-                                  : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
-                                    ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
-                                    : "UNSOLD"}
-                          </span>
-                          {!lot.resolved && (
-                            <span className="font-mono tabular-nums">{countdownSec}s</span>
-                          )}
-                        </div>
-                      )}
-                  </div>
-                </div>
-                <div className="text-right">
-                  <div className="text-[11px] font-bold uppercase tracking-widest text-slate-400">
-                    Remaining Purse
-                  </div>
-                  <div className="text-3xl font-black text-amber-400">
-                    {userState ? formatCr(userState.purseRemainingCr) : "—"}
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                <div className="border border-white/10 bg-[#060a14] p-4">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Registered Players
-                  </div>
-                  <div className="mt-1 text-2xl font-black text-white">
-                    {totalRegisteredPlayers}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Across {setCatalog.length} Official Sets
-                  </div>
-                </div>
-
-                <div className="border border-white/10 bg-[#060a14] p-4">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    First Upcoming Set
-                  </div>
-                  <div className="mt-1 text-2xl font-black text-sky-300">
-                    {firstSet ? `SET ${firstSet.setNo} • ${firstSet.setCode}` : "SET 1"}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {firstSet ? `${firstSet.totalPlayers} players (randomized within set)` : ""}
-                  </div>
-                </div>
-
-                <div className="border border-white/10 bg-[#060a14] p-4">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Auction Status
-                  </div>
-                  <div className="mt-1 text-2xl font-black text-emerald-400">READY</div>
-                  <div className="text-[11px] text-slate-400">
-                    Waiting for auctioneer start
-                  </div>
-                </div>
-              </div>
-
-              <div className="mt-7 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-5">
-                <p className="max-w-md text-xs text-slate-400">
-                  Players will be drawn randomly within each official set. AI franchises will not bid until you start the auction.
-                </p>
-                <button
-                  onClick={onStartAuction}
-                  className="inline-flex items-center gap-2.5 bg-amber-400 px-7 py-3.5 text-sm font-black uppercase tracking-wider text-slate-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-300"
-                >
-                  <Play className="h-4 w-4" />
-                  START AUCTION
-                </button>
-              </div>
-            </div>
-          ) : auctionFinished ? (
-            <div className="border border-white/10 bg-[#090f1d] p-8">
-              <div className="text-center">
-                <Sparkles className="mx-auto h-10 w-10 text-amber-400" />
-                <h2 className="mt-3 text-2xl font-black uppercase text-white">
-                  {round === "initial" && !auctionCompletedEarly && unsoldPool.length > 0
-                    ? "Initial Auction Pool Complete"
-                    : "IPL 2027 Auction Complete"}
-                </h2>
-                <p className="mt-2 text-sm text-slate-400">
-                  {purchasedPlayers.length} players sold • {unsoldPool.length} players unsold • Total League Spend{" "}
-                  <strong className="text-amber-400">
-                    {formatCr(
-                      roundCr(purchasedPlayers.reduce((sum, p) => sum + p.soldPriceCr, 0))
-                    )}
-                  </strong>
-                </p>
-              </div>
-
-              {/* Final Auction Summary Grid */}
-              <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                <div className="border border-white/10 bg-[#060a14] p-3.5 text-center">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    {userTeamId} Final Squad
-                  </div>
-                  <div className="mt-1 text-xl font-black text-white">
-                    {userState?.totalPlayers}/25
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {userState?.overseasCount}/8 Overseas
-                  </div>
-                </div>
-                <div className="border border-white/10 bg-[#060a14] p-3.5 text-center">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    {userTeamId} Purse Left
-                  </div>
-                  <div className="mt-1 text-xl font-black text-amber-400">
-                    {userState ? formatCr(userState.purseRemainingCr) : "—"}
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    {userState?.purchased.length ?? 0} auction buys
-                  </div>
-                </div>
-                <div className="border border-white/10 bg-[#060a14] p-3.5 text-center">
-                  <div className="text-[10px] font-bold uppercase text-slate-400">
-                    Top Sale
-                  </div>
-                  {purchasedPlayers.length > 0 ? (
-                    (() => {
-                      const top = [...purchasedPlayers].sort(
-                        (a, b) => b.soldPriceCr - a.soldPriceCr
-                      )[0];
-                      return (
-                        <>
-                          <div className="mt-1 truncate text-base font-black text-emerald-400">
-                            {top.name}
-                          </div>
-                          <div className="text-[11px] text-slate-300">
-                            {top.soldToTeam} • {formatCr(top.soldPriceCr)}
-                          </div>
-                        </>
-                      );
-                    })()
-                  ) : (
-                    <div className="mt-1 text-sm text-slate-500">No sales</div>
-                  )}
-                </div>
-              </div>
-
-              {round === "initial" && !auctionCompletedEarly && unsoldPool.length > 0 && (
-                <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-                  <button
-                    onClick={onStartAcceleratedRound}
-                    className="inline-flex items-center gap-2 bg-amber-400 px-6 py-3 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    Start Accelerated Re-Entry ({unsoldPool.length} Unsold)
-                  </button>
-                  <button
-                    onClick={() => setAuctionCompletedEarly(true)}
-                    className="inline-flex items-center gap-2 border border-slate-700 bg-slate-800 px-5 py-3 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-700"
-                  >
-                    Finish Auction Now
-                  </button>
-                </div>
-              )}
-            </div>
-          ) : (
-            currentPlayer && (
-              <div className="border border-white/15 bg-[#090f1d]">
-                {/* Stage Header */}
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#060a14] px-5 py-2.5 text-xs">
-                  <div className="flex items-center gap-2.5">
-                    <span className="bg-sky-500/20 px-2 py-0.5 font-extrabold text-sky-300">
-                      SET {currentPlayer.setNo} • {currentPlayer.setCode}
-                    </span>
-                    <span className="text-slate-400">Sr. #{currentPlayer.srNo}</span>
-                    <span className="text-slate-600">•</span>
-                    <span className="font-semibold text-slate-200">{currentPlayer.cappedStatus}</span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {!lot.resolved && phaseDurationMs > 0 && (
-                      <span
-                        className={`inline-flex items-center gap-1.5 font-mono font-extrabold ${lot.phase === "GOING_ONCE" ||
-                            lot.phase === "GOING_TWICE" ||
-                            lot.phase === "FINAL_CALL"
-                            ? "text-rose-400"
-                            : "text-amber-300"
-                          }`}
-                      >
-                        <Timer className="h-3.5 w-3.5" />
-                        {isPaused ? "PAUSED" : `${countdownSec}s`}
-                      </span>
-                    )}
-                    <button
-                      onClick={() => onInspectPlayer({ kind: "auction", data: currentPlayer })}
-                      className="font-bold text-amber-400 hover:text-amber-300"
-                    >
-                      Full Analytics →
-                    </button>
-                  </div>
-                </div>
-
-                {/* Live Countdown Progress Bar */}
-                {!lot.resolved && phaseDurationMs > 0 && (
-                  <div className="h-1 w-full bg-slate-900">
-                    <div
-                      className={`h-full transition-all duration-100 ${isPaused
-                          ? "bg-amber-500/50"
-                          : lot.phase === "GOING_ONCE" ||
-                            lot.phase === "GOING_TWICE" ||
-                            lot.phase === "FINAL_CALL"
-                            ? "bg-rose-500"
-                            : "bg-amber-400"
-                        }`}
-                      style={{ width: `${countdownPct}%` }}
-                    />
-                  </div>
-                )}
-
-                {/* Player Identity, Career Statistics & Bid Display */}
-                <div
-                  key={currentPlayer.id}
-                  className="animate-lot-enter space-y-3 p-4 sm:p-5"
-                >
-                  <div className="grid items-stretch gap-4 sm:grid-cols-12">
-                    <button
-                      type="button"
-                      onClick={() => onInspectPlayer({ kind: "auction", data: currentPlayer })}
-                      title="View full player profile and statistics"
-                      className="group relative mx-auto h-56 w-44 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-5 sm:h-full sm:min-h-[240px] sm:w-full"
-                    >
-                      <img
-                        src={imgSrc}
-                        onError={() => setImgSrc("/assets/players/placeholder.svg")}
-                        alt={currentPlayer.name}
-                        className="h-full w-full object-contain object-bottom p-1.5 transition duration-300 group-hover:scale-[1.02]"
-                      />
-                    </button>
-
-                    <div className="flex min-w-0 flex-col justify-center gap-2.5 sm:col-span-7">
-                      <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
-                        <span className="text-amber-400">{currentPlayer.role}</span>
-                        <span className="text-slate-600">•</span>
-                        <span
-                          className={
-                            currentPlayer.isOverseas ? "text-sky-300" : "text-emerald-300"
-                          }
-                        >
-                          {currentPlayer.country}
-                        </span>
-                        <span className="text-slate-600">•</span>
-                        <span className="border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-300">
-                          {currentPlayer.cappedStatus}
-                        </span>
-                      </div>
-
-                      <h2 className="text-2xl font-black leading-[1.05] tracking-tight text-white sm:text-3xl 2xl:text-4xl">
-                        {currentPlayer.name}
-                      </h2>
-
-                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-white/[0.08] pt-2.5 text-xs">
-                        <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            Age
-                          </div>
-                          <div className="mt-0.5 font-bold text-white">{currentPlayer.age} yrs</div>
-                        </div>
-                        <div>
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            Auction Set
-                          </div>
-                          <div className="mt-0.5 font-mono font-bold text-sky-300">
-                            Set {currentPlayer.setNo} ({currentPlayer.setCode})
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            Batting Style
-                          </div>
-                          <div className="mt-0.5 truncate font-semibold text-slate-200">
-                            {currentPlayer.battingHand || "N/A"}
-                          </div>
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                            Bowling Style
-                          </div>
-                          <div className="mt-0.5 truncate font-semibold text-slate-200">
-                            {currentPlayer.bowlingStyle || "N/A"}
-                          </div>
-                        </div>
-                        {currentPlayer.ipl2026Team && (
-                          <div>
-                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                              IPL 2026 Team
-                            </div>
-                            <div className="mt-0.5 font-bold text-amber-300">
-                              {currentPlayer.ipl2026Team}
-                            </div>
-                          </div>
-                        )}
-                        {currentPlayer.stateAssociation && (
-                          <div>
-                            <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                              Association
-                            </div>
-                            <div className="mt-0.5 font-semibold text-slate-200">
-                              {currentPlayer.stateAssociation}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* IPL & T20I Career Statistics */}
-                  <PlayerCareerStatsGrid player={currentPlayer} />
-
-                  {/* Broadcast Price & Leading Franchise Strip */}
-                  <div className="grid grid-cols-3 items-center gap-3 border border-white/[0.08] bg-[#050811] px-4 py-3">
-                    <div>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Base Price
-                      </div>
-                      <div className="mt-0.5 text-base font-bold tabular-nums text-slate-200">
-                        {formatCr(currentPlayer.reservePriceCr)}
-                      </div>
-                    </div>
-
-                    <div key={`bid-${lot.bidCount}`} className={lot.bidCount > 0 ? "animate-bid-pulse" : ""}>
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                        {lot.currentBidCr !== null ? "Current Bid" : "Opening At"}
-                      </div>
-                      <div className="mt-0.5 text-2xl font-black tracking-tight tabular-nums text-amber-400 sm:text-3xl">
-                        {formatCr(lot.currentBidCr ?? currentPlayer.reservePriceCr)}
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Leading Franchise
-                      </div>
-                      {lot.leaderTeamId ? (
-                        <div
-                          key={`lead-${lot.leaderTeamId}-${lot.bidCount}`}
-                          className="animate-bid-pulse mt-0.5 flex items-center justify-end gap-2"
-                        >
-                          {runtimeMap[lot.leaderTeamId]?.franchise.logoPath && (
-                            <img
-                              src={runtimeMap[lot.leaderTeamId].franchise.logoPath!}
-                              alt={lot.leaderTeamId}
-                              className="h-6 w-6 object-contain"
-                            />
-                          )}
-                          <span className="text-lg font-black text-white">
-                            {lot.leaderTeamId}
-                          </span>
-                        </div>
-                      ) : (
-                        <div className="mt-1 text-xs font-semibold text-slate-500">
-                          Awaiting Bid
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {auctionStarted &&
-                    (lot.phase === "GOING_ONCE" ||
-                      lot.phase === "GOING_TWICE" ||
-                      lot.phase === "FINAL_CALL" ||
-                      lot.phase === "SOLD" ||
-                      lot.phase === "UNSOLD") && (
-                      <div
-                        className={`flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
-                            ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                            : lot.phase === "UNSOLD"
-                              ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
-                              : lot.phase === "FINAL_CALL"
-                                ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
-                                : lot.phase === "GOING_TWICE"
-                                  ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-                                  : "border-orange-500/50 bg-orange-500/15 text-orange-200"
-                          }`}
-                      >
-                        <span>
-                          {lot.phase === "GOING_ONCE"
-                            ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                            : lot.phase === "GOING_TWICE"
-                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                              : lot.phase === "FINAL_CALL"
-                                ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
-                                : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
-                                  ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
-                                  : "UNSOLD"}
-                        </span>
-                        {!lot.resolved && (
-                          <span className="font-mono tabular-nums">{countdownSec}s</span>
-                        )}
-                      </div>
-                    )}
-                </div>
-
-                {/* USER FRANCHISE CONTROL PANEL */}
-                {userState && (
-                  <div className="border-t border-white/10 bg-[#060a14] px-5 py-4">
-                    <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <div className="flex items-center gap-2.5">
-                        {userState.franchise.logoPath && (
-                          <img
-                            src={userState.franchise.logoPath}
-                            alt={userTeamId}
-                            className="h-7 w-7 object-contain"
-                          />
-                        )}
-                        <div>
-                          <span className="font-extrabold text-white">{userTeamId}</span>
-                          <span className="mx-2 text-slate-600">•</span>
-                          <span className="font-bold text-amber-400">
-                            {formatCr(userState.purseRemainingCr)}
-                          </span>
-                          <span className="mx-2 text-slate-600">•</span>
-                          <span className="text-slate-300">
-                            {userState.totalPlayers}/25 ({userState.availableSlots} slots open)
-                          </span>
-                          <span className="mx-2 text-slate-600">•</span>
-                          <span className="text-sky-300">
-                            {userState.overseasSlots} OS open
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Primary & Secondary Action Buttons */}
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {!lot.resolved ? (
-                          <>
-                            <button
-                              onClick={handleUserBid}
-                              disabled={!userValidation.allowed}
-                              className="inline-flex items-center gap-2 bg-amber-400 px-6 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
-                            >
-                              <Gavel className="h-4 w-4" />
-                              BID {formatCr(nextBidCr)}
-                            </button>
-
-                            <button
-                              onClick={handleUserWithdraw}
-                              disabled={isPaused || lot.withdrawnTeams.includes(userTeamId)}
-                              className="inline-flex items-center gap-1.5 border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-                            >
-                              <XCircle className="h-4 w-4 text-rose-400" />
-                              WITHDRAW
-                            </button>
-
-                            <button
-                              onClick={handleSkipPlayer}
-                              disabled={
-                                isPaused ||
-                                lot.leaderTeamId === userTeamId ||
-                                lot.withdrawnTeams.includes(userTeamId)
-                              }
-                              className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
-                            >
-                              <SkipForward className="h-4 w-4 text-amber-400" />
-                              SKIP THIS PLAYER
-                            </button>
-
-                            <button
-                              onClick={handleHammerLot}
-                              disabled={!canHammerLot}
-                              className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <CheckCircle2 className="h-4 w-4" />
-                              HAMMER LOT
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            onClick={onAdvanceLot}
-                            className="inline-flex items-center gap-2 bg-emerald-400 px-6 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-emerald-300"
-                          >
-                            <ArrowRight className="h-4 w-4" />
-                            {setProgress?.isLastInSet && setProgress.nextSetCode
-                              ? `NEXT SET (SET ${setProgress.nextSetNo} • ${setProgress.nextSetCode})`
-                              : currentIndex + 1 >= auctionQueue.length
-                                ? "VIEW AUCTION SUMMARY"
-                                : "NEXT PLAYER"}
-                          </button>
-                        )}
-                      </div>
-
-                      {lot.withdrawnReasons[userTeamId] === "Skipped" ? (
-                        <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
-                          PROCESSING AI AUCTION...
-                        </div>
-                      ) : (
-                        !lot.resolved &&
-                        !userValidation.allowed &&
-                        userValidation.reason && (
-                          <div className="flex items-center gap-1.5 text-xs text-amber-300">
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                            <span>{userValidation.reason}</span>
-                          </div>
-                        )
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )
-          )}
-        </section>
-
-        {/* AREA B: LIVE FRANCHISE COMPETITION (All 10 Franchises visible at once in 2x5 grid) */}
-        <section className="border border-white/15 bg-[#090f1d] p-4 lg:col-span-5">
-          <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Live Franchise Competition (10 Teams)
-            </h3>
-            <span className="text-[11px] text-slate-400">
-              {Object.values(lotStatuses).filter((s) => s.status === "LEADING" || s.status === "BIDDING").length}{" "}
-              Active Bidders
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {Object.values(runtimeMap).map((st) => {
-              const sn = st.franchise.shortName;
-              const info = lotStatuses[sn] || {
-                status: "WATCHING" as const,
-                isUser: sn === userTeamId,
-                lastBidCr: null,
-              };
-              const isLeading = info.status === "LEADING";
-              const isBidding = info.status === "BIDDING";
-              const isWithdrawnOrIneligible =
-                info.status === "WITHDRAWN" || info.status === "INELIGIBLE";
-
-              return (
-                <div
-                  key={sn}
-                  className={`flex flex-col justify-between border p-2.5 transition ${isLeading
-                      ? "border-amber-400 bg-amber-500/15"
-                      : isBidding
-                        ? "border-emerald-500/50 bg-emerald-500/10"
-                        : isWithdrawnOrIneligible
-                          ? "border-white/5 bg-[#060a14]/70 opacity-75"
-                          : "border-white/10 bg-[#060a14]"
-                    }`}
-                >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-2">
-                      {st.franchise.logoPath && (
-                        <img
-                          src={st.franchise.logoPath}
-                          alt={sn}
-                          className={`h-7 w-7 shrink-0 object-contain ${isLeading || isBidding ? "scale-105" : ""
-                            }`}
-                        />
-                      )}
-                      <div>
-                        <div className="flex items-center gap-1">
-                          <span className="text-xs font-black text-white">{sn}</span>
-                          {info.isUser && (
-                            <span className="bg-amber-400 px-1 text-[8px] font-black text-slate-950">
-                              USER
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] text-slate-400">
-                          {st.totalPlayers}/25 • {st.overseasSlots} OS
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span
-                        className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${COMP_BADGE[info.status]
-                          }`}
-                      >
-                        {info.status}
-                      </span>
-                      <div className="mt-0.5 text-[11px] font-bold text-amber-400">
-                        {formatCr(st.purseRemainingCr)}
-                      </div>
-                    </div>
-                  </div>
-
-                  {info.lastBidCr !== null && (
-                    <div className="mt-1.5 flex items-center justify-between border-t border-white/5 pt-1 text-[10px]">
-                      <span className="font-bold text-white">
-                        Bid: {formatCr(info.lastBidCr)}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      </div>
-
-      {/* AREA C: LIVE BIDDING TIMELINE */}
-      <div className="border border-white/[0.08] bg-[#090f1d] p-4">
-        <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
-          <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
-            <Clock className="h-3.5 w-3.5 text-amber-400" />
-            Live Bidding Timeline
-          </h3>
-          <span className="text-[11px] tabular-nums text-slate-400">
-            {feed.length} events • {purchasedPlayers.length} sold • {unsoldPool.length} unsold
-          </span>
-        </div>
-
-        {feed.length === 0 ? (
-          <p className="text-xs text-slate-500">No auction events yet.</p>
-        ) : (
-          <div className="max-h-44 divide-y divide-white/[0.05] overflow-y-auto pr-1">
-            {feed.map((ev) => {
-              const teamLogo = ev.teamId ? runtimeMap[ev.teamId]?.franchise.logoPath : null;
-              return (
-                <div
-                  key={ev.id}
-                  className="flex items-center justify-between bg-[#060a14]/60 px-3 py-1.5 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">
-                      {formatTime(ev.timestamp)}
-                    </span>
-                    {teamLogo && (
-                      <img src={teamLogo} alt={ev.teamId} className="h-4 w-4 shrink-0 object-contain" />
-                    )}
-                    <span
-                      className={`truncate ${ev.type === "SOLD"
-                          ? "font-bold text-emerald-300"
-                          : ev.type === "UNSOLD"
-                            ? "font-bold text-rose-300"
-                            : ev.type === "WITHDRAW"
-                              ? "text-slate-400"
-                              : ev.teamId === userTeamId
-                                ? "font-bold text-amber-300"
-                                : "text-slate-200"
-                        }`}
-                    >
-                      {ev.message}
-                    </span>
-                  </div>
-                  {ev.amountCr !== undefined && (
-                    <span className="ml-3 shrink-0 font-bold tabular-nums text-white">
-                      {formatCr(ev.amountCr)}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {confirmEndOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md border border-rose-500/40 bg-[#0d1322] p-6 shadow-2xl">
-            <div className="flex items-center gap-2.5 text-rose-300">
-              <AlertTriangle className="h-5 w-5 shrink-0" />
-              <h3 className="font-display text-lg font-extrabold uppercase tracking-wider text-white">
-                End Auction Early?
-              </h3>
-            </div>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300">
-              Are you sure you want to end this auction? All completed transactions will be saved and the final squad results will be generated.
-            </p>
-            <div className="mt-6 flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setConfirmEndOpen(false)}
-                className="border border-white/15 bg-slate-900 px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmEndOpen(false);
-                  setIsPaused(false);
-                  setAuctionCompletedEarly(true);
-                  onEndAuction?.();
-                }}
-                className="bg-rose-600 px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-white hover:bg-rose-500"
-              >
-                End Auction
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    <MultiplayerAuctionFloor
+      snapshot={soloSnapshot}
+      currentUserId="solo-user"
+      isSoloMode
+      onStartAuction={onStartAuction}
+      onBid={handleUserBid}
+      onWithdraw={handleUserWithdraw}
+      onSkipPlayer={handleSkipPlayer}
+      onPause={() => setIsPaused(true)}
+      onResume={() => setIsPaused(false)}
+      onEndAuction={() => {
+        setIsPaused(false);
+        onEndAuction?.();
+      }}
+      onRequestSkipSet={handleSkipSet}
+      onVoteSkipSet={() => {}}
+      onSendChat={() => {}}
+      onInspectPlayer={onInspectPlayer}
+    />
   );
 }

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Gavel, Users, Trophy, Database, ArrowLeftRight } from "lucide-react";
+import { Gavel, Users, Layers, ArrowLeftRight } from "lucide-react";
 import { buildFranchiseRuntimeMap, formatCr } from "@/lib/auction-engine";
 import { buildSetOrderedQueue } from "@/lib/set-manager";
 import {
@@ -19,15 +19,16 @@ import {
 } from "@/lib/squad-rules";
 import { CONFIRMED_TEAM_STORAGE_KEY } from "@/lib/stadiums";
 import type { IplDataset } from "@/lib/data-loader";
+import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
+import { createInitialLotState } from "@/lib/ai/state-machine";
 import type { AuctionPlayer, PurchasedPlayer } from "@/lib/types";
 import { AuctionFloor } from "./AuctionFloor";
 import { LiveSquadsView } from "./LiveSquadsView";
 import { PlayerPoolView } from "./PlayerPoolView";
-import { SquadManagementView } from "./SquadManagementView";
-import { AdminSyncView } from "./AdminSyncView";
+import { MultiplayerResults } from "./multiplayer/MultiplayerResults";
 import { PlayerAnalyticsModal, type InspectablePlayer } from "./PlayerAnalyticsModal";
 
-type NavTab = "auction" | "pool" | "squad" | "sync";
+type NavTab = "auction" | "squad" | "pool";
 
 interface Props {
   initialData: IplDataset;
@@ -61,7 +62,6 @@ export function AuctionApp({
   const [unsoldPool, setUnsoldPool] = useState<AuctionPlayer[]>([]);
   const [round, setRound] = useState<"initial" | "accelerated">("initial");
   const [auctionEnded, setAuctionEnded] = useState<boolean>(false);
-  const [squadSubTab, setSquadSubTab] = useState<"all" | "xi">("all");
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayer | null>(null);
   const [txAuditLog, setTxAuditLog] = useState<TransactionAuditEntry[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -370,25 +370,96 @@ export function AuctionApp({
     }
   }, [dataset.finalAuctionList, selectedTeamId]);
 
-  const handleSyncComplete = useCallback(async () => {
-    const res = await fetch("/api/data");
-    if (res.ok) {
-      const fresh: IplDataset = await res.json();
-      setDataset(fresh);
-      setAuctionStarted(false);
-      setAuctionQueue(buildSetOrderedQueue(fresh.finalAuctionList));
-      setCurrentIndex(0);
-      setPurchasedPlayers([]);
-      setUnsoldPool([]);
-      setRound("initial");
-    }
-  }, []);
+  const isAuctionCompleted =
+    auctionEnded ||
+    (auctionStarted &&
+      currentIndex >= auctionQueue.length &&
+      (round === "accelerated" || unsoldPool.length === 0));
+  const isFloorPhase = activeTab === "auction" && !isAuctionCompleted;
 
-  const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
-    { id: "auction", label: "Auction Floor", icon: <Gavel className="h-4 w-4" /> },
-    { id: "pool", label: "Player Pool", icon: <Users className="h-4 w-4" /> },
-    { id: "squad", label: "Squad & XI", icon: <Trophy className="h-4 w-4" /> },
-    { id: "sync", label: "Data Sync", icon: <Database className="h-4 w-4" /> },
+  const notAuctionedIds = useMemo(() => {
+    if (!isAuctionCompleted) return [];
+    const soldSet = new Set(purchasedPlayers.map((p) => p.id));
+    const unsoldSet = new Set(unsoldPool.map((p) => p.id));
+    return dataset.finalAuctionList
+      .filter((p) => !soldSet.has(p.id) && !unsoldSet.has(p.id))
+      .map((p) => p.id);
+  }, [isAuctionCompleted, dataset.finalAuctionList, purchasedPlayers, unsoldPool]);
+
+  const finalSoloSnapshot: PublicRoomSnapshot = useMemo(() => {
+    const bots = Object.keys(runtimeMap)
+      .filter((fid) => fid !== selectedTeamId)
+      .map((fid) => ({ franchiseId: fid, addedAt: 0 }));
+    return {
+      roomId: `solo-${sessionId}`,
+      roomCode: "SOLO",
+      hostUserId: "solo-user",
+      status: "COMPLETED",
+      maxHumans: 1,
+      visibility: "PRIVATE",
+      paceMode: "realistic",
+      participants: selectedTeamId
+        ? [
+            {
+              userId: "solo-user",
+              displayName: "You (Solo)",
+              avatar: "🏏",
+              franchiseId: selectedTeamId,
+              isHost: true,
+              isReady: true,
+              isConnected: true,
+              joinedAt: 0,
+            },
+          ]
+        : [],
+      bots,
+      chat: [],
+      runtimeMap,
+      currentPlayer: null,
+      totalQueueCount: auctionQueue.length,
+      currentIndex,
+      round,
+      lot: createInitialLotState(null),
+      lotStatuses: {},
+      countdownMs: 0,
+      phaseDurationMs: 0,
+      purchasedPlayers,
+      soldBidHistories: {},
+      remainingSetPlayers: [],
+      unsoldCount: unsoldPool.length,
+      skippedCount: 0,
+      notAuctionedCount: notAuctionedIds.length,
+      unsoldIds: unsoldPool.map((p) => p.id),
+      skippedIds: [],
+      notAuctionedIds,
+      aiOnlySetNo: null,
+      aiOnlySetCode: null,
+      aiOnlySetName: null,
+      userSkippedTeams: [],
+      skipPoll: null,
+      feed: [],
+      canStart: false,
+      startBlockedReason: null,
+      createdAt: sessionCreatedAt,
+      updatedAt: Date.now(),
+    };
+  }, [
+    runtimeMap,
+    selectedTeamId,
+    sessionId,
+    auctionQueue.length,
+    currentIndex,
+    round,
+    purchasedPlayers,
+    unsoldPool,
+    notAuctionedIds,
+    sessionCreatedAt,
+  ]);
+
+  const navItems: Array<{ id: NavTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    { id: "auction", label: "Auction Floor", icon: Gavel },
+    { id: "squad", label: "Squads", icon: Users },
+    { id: "pool", label: "Sets", icon: Layers },
   ];
 
   if (!hydrated || !selectedTeamId || !activeUserState) {
@@ -400,10 +471,16 @@ export function AuctionApp({
   }
 
   return (
-    <div className="bg-broadcast-grid min-h-screen text-[#f5f2eb]">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-white/[0.1] bg-[#0b0c10]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+    <div
+      className={`bg-broadcast-grid text-[#f5f2eb] ${
+        isFloorPhase
+          ? "min-h-screen xl:flex xl:h-[100dvh] xl:flex-col xl:overflow-hidden"
+          : "min-h-screen"
+      }`}
+    >
+      {/* Top Navbar (matches Multiplayer War Room Header) */}
+      <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.1] bg-[#0b0c10]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-2 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
             <img
               src="/assets/logo.png"
@@ -412,59 +489,61 @@ export function AuctionApp({
             />
             <div className="border-l border-white/15 pl-3">
               <div className="font-display text-sm font-extrabold uppercase tracking-[0.16em] text-[#e8a838]">
-                TATA IPL 2027 // SOLO WAR ROOM
+                TATA IPL 2027 // WAR ROOM
               </div>
               <div className="font-mono text-[11px] text-neutral-400">
-                {dataset.auctionRegister.venue} • {dataset.auctionRegister.auctionDate} • ₹
-                {dataset.auctionRegister.totalPursePerTeamCr} Cr Cap
+                SOLO MODE • 1 HUMAN • 9 BOTS
               </div>
             </div>
           </Link>
 
-          {/* Navigation Tabs */}
-          <nav className="flex flex-wrap items-center gap-1.5">
-            {navItems.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === item.id
-                    ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
-                    : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-                  }`}
-              >
-                {item.icon}
-                <span>{item.label}</span>
-              </button>
-            ))}
-          </nav>
+          <div className="flex flex-wrap items-center gap-2.5">
+            {!isAuctionCompleted && (
+              <nav className="flex items-center border border-white/10 bg-[#0b0c10] p-0.5 text-xs">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActiveTab(item.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-bold uppercase tracking-wider transition ${
+                        active
+                          ? "bg-[#e8a838] text-[#0b0c10]"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
 
-          {/* Active User Franchise Pill + Change Team */}
-          <div className="flex items-center gap-2">
-            <div className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/80 px-3 py-1.5">
+            <div className="flex items-center gap-2.5 border border-white/15 bg-[#12141a] px-3 py-1.5 text-xs">
               {activeUserState.franchise.logoPath && (
                 <img
                   src={activeUserState.franchise.logoPath}
                   alt={activeUserState.franchise.shortName}
-                  className="h-7 w-7 object-contain"
+                  className="h-5 w-5 object-contain"
                 />
               )}
-              <div className="text-xs">
-                <div className="font-bold text-white">
-                  {activeUserState.franchise.shortName}{" "}
-                  <span className="text-amber-400">
-                    {formatCr(activeUserState.purseRemainingCr)}
-                  </span>
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  {activeUserState.totalPlayers}/25 • {activeUserState.overseasSlots} OS open
-                </div>
+              <div className="flex items-center gap-2">
+                <span className="font-display text-sm font-extrabold text-[#f5f2eb]">
+                  {activeUserState.franchise.shortName}
+                </span>
+                <span className="font-mono font-bold tabular-nums text-[#e8a838]">
+                  {formatCr(activeUserState.purseRemainingCr)}
+                </span>
               </div>
             </div>
 
             <Link
               href={`/select-franchise?team=${encodeURIComponent(selectedTeamId)}`}
               title="Change Franchise"
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/80 px-2.5 py-2 text-[11px] font-semibold text-slate-300 hover:border-slate-700 hover:text-white"
+              className="inline-flex items-center gap-1 border border-white/15 bg-[#12141a] px-2.5 py-1.5 text-[11px] font-semibold text-slate-300 hover:border-white/30 hover:text-white"
             >
               <ArrowLeftRight className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Change</span>
@@ -547,7 +626,13 @@ export function AuctionApp({
       </div>
 
       {/* Main Content */}
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+      <main
+        className={`mx-auto w-full max-w-[1600px] px-4 sm:px-6 ${
+          isFloorPhase
+            ? "py-3 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:py-2.5"
+            : "py-4"
+        }`}
+      >
         {validationError && (
           <div className="mb-4 flex items-center justify-between border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs font-semibold text-rose-200">
             <span>{validationError}</span>
@@ -559,48 +644,14 @@ export function AuctionApp({
             </button>
           </div>
         )}
-        {activeTab === "auction" && auctionEnded ? (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 border border-[#e8a838]/35 bg-[#12141a] p-6">
-              <div>
-                <div className="font-mono flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#e8a838]">
-                  <Trophy className="h-4 w-4" />
-                  <span>TATA IPL 2027 • Final Solo Auction Results</span>
-                </div>
-                <h1 className="font-display mt-1.5 text-3xl font-extrabold uppercase tracking-tight text-[#f5f2eb]">
-                  AUCTION COMPLETED
-                </h1>
-                <p className="font-mono mt-1 text-xs text-neutral-400">
-                  {purchasedPlayers.length} sold • {unsoldPool.length} unsold •{" "}
-                  {Math.max(0, dataset.finalAuctionList.length - purchasedPlayers.length - unsoldPool.length)} not auctioned
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("pool")}
-                  className="border border-white/15 bg-[#0b0c10] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:border-white/30"
-                >
-                  Inspect Sets & Statuses
-                </button>
-                <button
-                  type="button"
-                  onClick={handleResetAuction}
-                  className="bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
-                >
-                  Start New Auction
-                </button>
-              </div>
-            </div>
-
-            <LiveSquadsView
-              runtimeMap={runtimeMap}
-              auctionId={`solo-${sessionId}`}
-              initialTeamId={selectedTeamId}
-              ownerByTeam={{ [selectedTeamId]: "You (Solo)" }}
-            />
-          </div>
-        ) : activeTab === "auction" && (
+        {isAuctionCompleted ? (
+          <MultiplayerResults
+            snapshot={finalSoloSnapshot}
+            currentUserId="solo-user"
+            isSoloMode
+            onResetAuction={handleResetAuction}
+          />
+        ) : activeTab === "auction" ? (
           <AuctionFloor
             key={sessionId}
             userTeamId={selectedTeamId}
@@ -625,9 +676,14 @@ export function AuctionApp({
             onEndAuction={() => setAuctionEnded(true)}
             onInspectPlayer={setInspectedPlayer}
           />
-        )}
-
-        {activeTab === "pool" && (
+        ) : activeTab === "squad" ? (
+          <LiveSquadsView
+            runtimeMap={runtimeMap}
+            auctionId={`solo-${sessionId}`}
+            initialTeamId={selectedTeamId}
+            ownerByTeam={{ [selectedTeamId]: "You (Solo)" }}
+          />
+        ) : (
           <PlayerPoolView
             auctionList={dataset.finalAuctionList}
             retainedPlayers={dataset.retainedPlayers}
@@ -635,81 +691,17 @@ export function AuctionApp({
             tradedPlayers={dataset.tradedPlayers}
             purchasedPlayers={purchasedPlayers}
             unsoldPool={unsoldPool}
-            notAuctionedIds={
-              auctionEnded
-                ? dataset.finalAuctionList
-                  .filter(
-                    (p) =>
-                      !purchasedPlayers.some((s) => s.id === p.id) &&
-                      !unsoldPool.some((u) => u.id === p.id)
-                  )
-                  .map((p) => p.id)
-                : []
-            }
-            isCompleted={
-              auctionEnded ||
-              (auctionStarted && currentIndex >= auctionQueue.length && unsoldPool.length === 0)
-            }
+            notAuctionedIds={notAuctionedIds}
+            isCompleted={isAuctionCompleted}
             currentAuctionPlayerId={
-              auctionStarted && !auctionEnded ? auctionQueue[currentIndex]?.id ?? null : null
+              auctionStarted ? auctionQueue[currentIndex]?.id ?? null : null
             }
             activeSetNo={
-              auctionStarted && !auctionEnded && auctionQueue[currentIndex]
+              auctionStarted && auctionQueue[currentIndex]
                 ? auctionQueue[currentIndex].setNo
                 : null
             }
             onInspectPlayer={setInspectedPlayer}
-          />
-        )}
-
-        {activeTab === "squad" && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 border-b border-white/10 pb-3">
-              <button
-                type="button"
-                onClick={() => setSquadSubTab("all")}
-                className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${squadSubTab === "all"
-                    ? "bg-amber-400 text-slate-950"
-                    : "border border-white/15 bg-slate-900 text-slate-300 hover:text-white"
-                  }`}
-              >
-                All 10 Squads & Share
-              </button>
-              <button
-                type="button"
-                onClick={() => setSquadSubTab("xi")}
-                className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${squadSubTab === "xi"
-                    ? "bg-amber-400 text-slate-950"
-                    : "border border-white/15 bg-slate-900 text-slate-300 hover:text-white"
-                  }`}
-              >
-                Tactical Playing XI
-              </button>
-            </div>
-
-            {squadSubTab === "all" ? (
-              <LiveSquadsView
-                runtimeMap={runtimeMap}
-                auctionId={`solo-${sessionId}`}
-                initialTeamId={selectedTeamId}
-                ownerByTeam={{ [selectedTeamId]: "You (Solo)" }}
-              />
-            ) : (
-              <SquadManagementView
-                runtimeMap={runtimeMap}
-                statsMap={dataset.playerStatistics}
-                initialTeamId={selectedTeamId}
-              />
-            )}
-          </div>
-        )}
-
-        {activeTab === "sync" && (
-          <AdminSyncView
-            syncState={dataset.syncState}
-            validationReport={dataset.validationReport}
-            manifestCount={dataset.assetManifest.length}
-            onSyncComplete={handleSyncComplete}
           />
         )}
       </main>

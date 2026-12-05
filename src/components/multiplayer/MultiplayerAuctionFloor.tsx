@@ -31,6 +31,7 @@ import { LotResultOverlay } from "./LotResultOverlay";
 interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
+  isSoloMode?: boolean;
   isStartingAuction?: boolean;
   onStartAuction: () => void;
   onBid: (requestId: string) => void;
@@ -79,6 +80,7 @@ function formatTime(ts: number): string {
 export function MultiplayerAuctionFloor({
   snapshot,
   currentUserId,
+  isSoloMode = false,
   isStartingAuction = false,
   onStartAuction,
   onBid,
@@ -1152,12 +1154,14 @@ export function MultiplayerAuctionFloor({
         </div>
       )}
 
-      {/* FLOATING DRAGGABLE ROOM CHAT */}
-      <FloatingRoomChat
-        messages={snapshot.chat}
-        currentUserId={currentUserId}
-        onSend={onSendChat}
-      />
+      {/* FLOATING DRAGGABLE ROOM CHAT (MULTIPLAYER ONLY) */}
+      {!isSoloMode && (
+        <FloatingRoomChat
+          messages={snapshot.chat}
+          currentUserId={currentUserId}
+          onSend={onSendChat}
+        />
+      )}
     </div>
   );
 }
