@@ -1317,80 +1317,92 @@ export class MultiplayerRoomManager {
 
     const teamId = participant.franchiseId;
     const st = room.auctionState;
+    if (st.aiOnlySetNo && st.lot.player?.setNo === st.aiOnlySetNo) {
+      return { ok: false, error: "Set skipped by human teams — AI auctions in progress." };
+    }
     const player = st.lot.player;
-    if (!player || st.lot.resolved) {
+    if (
+      !player ||
+      st.lot.resolved ||
+      st.lot.phase === "SOLD" ||
+      st.lot.phase === "UNSOLD" ||
+      st.lot.phase === "SKIPPED"
+    ) {
       return { ok: false, error: "Lot is already closed." };
     }
     if (st.lot.leaderTeamId === teamId) {
       return { ok: false, error: "Cannot skip while holding the highest bid." };
     }
+    if ((st.userSkippedTeams ?? []).includes(teamId)) {
+      return { ok: true };
+    }
 
-    const nextWithdrawn = st.lot.withdrawnTeams.includes(teamId)
+    const wasAlreadyWithdrawn = st.lot.withdrawnTeams.includes(teamId);
+    const nextWithdrawn = wasAlreadyWithdrawn
       ? [...st.lot.withdrawnTeams]
       : [...st.lot.withdrawnTeams, teamId];
     const nextReasons = { ...st.lot.withdrawnReasons, [teamId]: "Skipped" };
     st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), teamId]));
 
-    const humanFranchiseIds = new Set(
-      room.participants
-        .map((p) => p.franchiseId)
-        .filter((fid): fid is string => Boolean(fid))
-    );
-    const allHumansOut = room.participants.every(
-      (p) => !p.franchiseId || nextWithdrawn.includes(p.franchiseId)
-    );
+    // Only human participants (with assigned franchises) count toward unanimous skip; bots never count.
+    const activeHumans = room.participants.filter((p) => Boolean(p.franchiseId));
+    const allHumansSkipped =
+      activeHumans.length > 0 &&
+      activeHumans.every((p) => st.userSkippedTeams!.includes(p.franchiseId!));
 
-    if (allHumansOut) {
-      const remainingPool = st.queueIds
-        .slice(st.currentIndex + 1)
-        .map((id) => this.playerById.get(id))
-        .filter((p): p is AuctionPlayer => Boolean(p));
-
-      const result = this.resolveLotInBackground(
-        room,
-        player,
-        remainingPool,
-        st.lot.currentBidCr,
-        st.lot.leaderTeamId,
-        st.currentLotBids ?? [],
-        new Set(nextWithdrawn),
-        humanFranchiseIds
-      );
-
+    if (allHumansSkipped) {
+      st.skippedIds = st.skippedIds?.includes(player.id)
+        ? st.skippedIds
+        : [...(st.skippedIds ?? []), player.id];
       st.lot = {
         ...st.lot,
-        phase: result.outcome,
+        phase: "SKIPPED",
         resolved: true,
-        currentBidCr: result.amountCr,
-        leaderTeamId: result.leader,
-        bidCount: result.lotBids.length,
+        currentBidCr: null,
+        leaderTeamId: null,
+        teamBids: {},
+        bidCount: 0,
         withdrawnTeams: nextWithdrawn,
         withdrawnReasons: nextReasons,
       };
-      st.currentLotBids = result.lotBids;
+      st.currentLotBids = [];
       st.countdownMs = 1500;
       st.phaseDurationMs = 1500;
+      this.aiCheckCountdown.set(room.roomId, 0);
+      st.feed = [
+        {
+          id: crypto.randomUUID(),
+          type: "SKIPPED",
+          message: `${player.name} skipped by unanimous decision.`,
+          timestamp: Date.now(),
+        },
+        ...st.feed.slice(0, 79),
+      ];
+      this.pushSystemChat(
+        room,
+        `SKIPPED: ${player.name} (${activeHumans.length}/${activeHumans.length} humans skipped)`
+      );
       this.persist(room);
       this.emitRoomUpdate(room);
       return { ok: true };
     }
 
-    if (st.lot.phase === "PLAYER_INTRODUCTION" || st.lot.phase === "COUNTDOWN") {
-      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
-      st.countdownMs = dur;
-      st.phaseDurationMs = dur;
-      st.lot = {
-        ...st.lot,
-        phase: "OPEN_FOR_BIDDING",
-        withdrawnTeams: nextWithdrawn,
-        withdrawnReasons: nextReasons,
-      };
-    } else {
-      st.lot = {
-        ...st.lot,
-        withdrawnTeams: nextWithdrawn,
-        withdrawnReasons: nextReasons,
-      };
+    st.lot = {
+      ...st.lot,
+      withdrawnTeams: nextWithdrawn,
+      withdrawnReasons: nextReasons,
+    };
+    if (!wasAlreadyWithdrawn) {
+      st.feed = [
+        {
+          id: crypto.randomUUID(),
+          type: "WITHDRAW",
+          teamId,
+          message: `${teamId} withdrew.`,
+          timestamp: Date.now(),
+        },
+        ...st.feed.slice(0, 79),
+      ];
     }
 
     this.aiCheckCountdown.set(room.roomId, 150);

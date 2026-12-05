@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Gavel, XCircle } from "lucide-react";
+import { Gavel, SkipForward, XCircle } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 
 export interface LotResultFranchiseInfo {
@@ -13,7 +13,7 @@ export interface LotResultFranchiseInfo {
 }
 
 interface Props {
-  mode: "SOLD" | "UNSOLD";
+  mode: "SOLD" | "UNSOLD" | "SKIPPED";
   saleKey: string;
   playerName: string;
   playerRole: string;
@@ -96,6 +96,42 @@ export function LotResultOverlay({
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
   }, [mode, saleKey, finalPriceCr]);
+
+  if (mode === "SKIPPED") {
+    return (
+      <div
+        key={saleKey}
+        data-testid="lot-result-skipped"
+        className="animate-sold-rtl absolute inset-0 z-20 flex flex-col justify-between border-x-4 border-amber-500/80 bg-[#12141a]/95 p-5 backdrop-blur-sm"
+      >
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-2.5">
+          <span className="font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400">
+            AUCTION LOT RESULT
+          </span>
+          <span className="border border-amber-500/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+            UNANIMOUS SKIP
+          </span>
+        </div>
+
+        <div className="my-auto flex flex-col items-start gap-2.5">
+          <div className="inline-flex items-center gap-2 border border-amber-500/50 bg-amber-500/20 px-3.5 py-1.5 font-display text-xl font-black uppercase tracking-[0.18em] text-amber-200">
+            <SkipForward className="h-5 w-5 text-amber-400" />
+            PLAYER SKIPPED
+          </div>
+          <h3 className="font-display text-3xl font-extrabold uppercase leading-none tracking-tight text-[#f5f2eb] sm:text-4xl">
+            {playerName}
+          </h3>
+          <p className="font-mono text-xs uppercase tracking-wider text-slate-400">
+            {playerRole} • Skipped by all human participants
+          </p>
+        </div>
+
+        <div className="border-t border-white/[0.08] pt-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+          No purse deducted • Advancing to next player...
+        </div>
+      </div>
+    );
+  }
 
   if (mode === "UNSOLD") {
     return (

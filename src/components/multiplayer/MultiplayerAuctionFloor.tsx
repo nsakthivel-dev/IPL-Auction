@@ -61,6 +61,7 @@ const PHASE_BADGE: Record<AuctionStatePhase, { label: string; cls: string }> = {
   FINAL_CALL: { label: "FINAL CALL", cls: "bg-rose-600/30 text-rose-200 border-rose-500 animate-pulse" },
   SOLD: { label: "SOLD", cls: "bg-emerald-500/30 text-emerald-200 border-emerald-400" },
   UNSOLD: { label: "UNSOLD", cls: "bg-rose-500/25 text-rose-200 border-rose-400" },
+  SKIPPED: { label: "PLAYER SKIPPED", cls: "bg-amber-500/25 text-amber-200 border-amber-400" },
   NEXT_PLAYER: { label: "NEXT PLAYER", cls: "bg-slate-800 text-slate-300 border-slate-700" },
 };
 
@@ -217,6 +218,12 @@ export function MultiplayerAuctionFloor({
     : [];
   const myPollVote = poll ? poll.votes[currentUserId] ?? null : null;
 
+  const humanParticipants = snapshot.participants.filter((p) => Boolean(p.franchiseId));
+  const totalHumans = humanParticipants.length;
+  const humanSkippedCount = humanParticipants.filter((p) =>
+    snapshot.userSkippedTeams?.includes(p.franchiseId!)
+  ).length;
+
   const confirmedPurchase =
     currentPlayer && lot.phase === "SOLD" && lot.resolved && lot.leaderTeamId
       ? snapshot.purchasedPlayers.find(
@@ -224,17 +231,22 @@ export function MultiplayerAuctionFloor({
         )
       : undefined;
   const showSoldOverlay = Boolean(currentPlayer && confirmedPurchase);
+  const showSkippedOverlay = Boolean(
+    currentPlayer && lot.phase === "SKIPPED" && lot.resolved && !showSoldOverlay
+  );
   const showUnsoldOverlay = Boolean(
-    currentPlayer && lot.phase === "UNSOLD" && lot.resolved && !showSoldOverlay
+    currentPlayer && lot.phase === "UNSOLD" && lot.resolved && !showSoldOverlay && !showSkippedOverlay
   );
   const winningFranchise = confirmedPurchase
     ? snapshot.runtimeMap[confirmedPurchase.soldToTeam]?.franchise ?? null
     : null;
   const resultKey = showSoldOverlay && confirmedPurchase
     ? `SOLD::${confirmedPurchase.id}::${confirmedPurchase.soldToTeam}::${confirmedPurchase.soldPriceCr}`
-    : showUnsoldOverlay && currentPlayer
-      ? `UNSOLD::${currentPlayer.id}`
-      : "";
+    : showSkippedOverlay && currentPlayer
+      ? `SKIPPED::${currentPlayer.id}`
+      : showUnsoldOverlay && currentPlayer
+        ? `UNSOLD::${currentPlayer.id}`
+        : "";
 
   return (
     <div className="flex flex-col gap-2.5 xl:h-full xl:min-h-0">
@@ -719,6 +731,17 @@ export function MultiplayerAuctionFloor({
                   />
                 )}
 
+                {showSkippedOverlay && currentPlayer && (
+                  <LotResultOverlay
+                    mode="SKIPPED"
+                    saleKey={resultKey}
+                    playerName={currentPlayer.name}
+                    playerRole={currentPlayer.role}
+                    franchise={null}
+                    finalPriceCr={0}
+                  />
+                )}
+
                 {showUnsoldOverlay && (
                   <LotResultOverlay
                     mode="UNSOLD"
@@ -795,18 +818,31 @@ export function MultiplayerAuctionFloor({
                           isAiOnlySet ||
                           lot.resolved ||
                           lot.leaderTeamId === userTeamId ||
-                          lot.withdrawnTeams.includes(userTeamId)
+                          (isSoloMode
+                            ? lot.withdrawnTeams.includes(userTeamId)
+                            : userSkippedCurrent)
                         }
                         className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40 2xl:px-4 2xl:py-2.5"
                       >
                         <SkipForward className="h-4 w-4 text-amber-400" />
                         SKIP THIS PLAYER
                       </button>
+
+                      {!isSoloMode && totalHumans > 0 && !isWaitingToStart && !isAiOnlySet && (
+                        <span
+                          data-testid="human-skip-counter"
+                          className="inline-flex items-center border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-slate-300 tabular-nums"
+                        >
+                          {humanSkippedCount}/{totalHumans} WITHDRAWN
+                        </span>
+                      )}
                     </div>
 
                     {userSkippedCurrent && !lot.resolved ? (
                       <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
-                        PROCESSING AI AUCTION...
+                        {isSoloMode
+                          ? "PROCESSING AI AUCTION..."
+                          : `WITHDRAWN — ${humanSkippedCount}/${totalHumans} HUMANS SKIPPED`}
                       </div>
                     ) : (
                       !lot.resolved &&

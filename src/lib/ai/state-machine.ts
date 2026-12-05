@@ -19,6 +19,7 @@ export type AuctionStatePhase =
   | "FINAL_CALL"
   | "SOLD"
   | "UNSOLD"
+  | "SKIPPED"
   | "NEXT_PLAYER";
 
 export type SimulationPace = "realistic" | "fast" | "manual";
@@ -47,7 +48,8 @@ export interface AuctionFeedItem {
     | "GOING_TWICE"
     | "FINAL_CALL"
     | "SOLD"
-    | "UNSOLD";
+    | "UNSOLD"
+    | "SKIPPED";
   teamId?: string;
   amountCr?: number;
   incrementCr?: number;
