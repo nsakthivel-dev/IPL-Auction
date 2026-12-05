@@ -28,7 +28,10 @@ import {
 } from "@/lib/auction-engine";
 import { getActiveSetProgress, getSetCatalog } from "@/lib/set-manager";
 import { validatePurchase } from "@/lib/squad-rules";
-import { simulateIntelligentPlayerAuction } from "@/lib/ai/bidding-engine";
+import {
+  evaluateAllAiFranchises,
+  simulateIntelligentPlayerAuction,
+} from "@/lib/ai/bidding-engine";
 import { analyzeFranchiseSquad } from "@/lib/ai/squad-analyzer";
 import { playBidSound, playGavelSound } from "@/lib/ai/sound";
 import {
@@ -669,21 +672,45 @@ export function AuctionFloor({
     ) {
       return;
     }
-    if (lot.phase === "PLAYER_INTRODUCTION" || lot.phase === "COUNTDOWN") {
-      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
-      setCountdownMs(dur);
-      setPhaseDurationMs(dur);
+
+    const withdrawn = new Set<string>([...lot.withdrawnTeams, userTeamId]);
+    let currentBid = lot.currentBidCr;
+    let leader = lot.leaderTeamId;
+    const teamBids = { ...lot.teamBids };
+    let bidCount = lot.bidCount;
+
+    for (let step = 0; step < 75; step++) {
+      const res = evaluateAllAiFranchises(
+        runtimeMap,
+        userTeamId,
+        currentPlayer,
+        remainingPool,
+        currentBid,
+        leader,
+        withdrawn,
+        statsMap,
+        analysesCache
+      );
+      for (const w of res.newlyWithdrawn) {
+        withdrawn.add(w.teamId);
+      }
+      if (!res.winningBid) break;
+      currentBid = res.winningBid.amountCr;
+      leader = res.winningBid.teamId;
+      teamBids[leader] = currentBid;
+      bidCount += 1;
     }
-    setAiNextCheckMs(100);
-    setLot((prev) => ({
-      ...prev,
-      phase:
-        prev.phase === "PLAYER_INTRODUCTION" || prev.phase === "COUNTDOWN"
-          ? "OPEN_FOR_BIDDING"
-          : prev.phase,
-      withdrawnTeams: [...prev.withdrawnTeams, userTeamId],
-      withdrawnReasons: { ...prev.withdrawnReasons, [userTeamId]: "Skipped" },
-    }));
+
+    const resolvedLot: LotMachineState = {
+      ...lot,
+      currentBidCr: currentBid,
+      leaderTeamId: leader,
+      teamBids,
+      bidCount,
+      withdrawnTeams: Array.from(withdrawn),
+      withdrawnReasons: { ...lot.withdrawnReasons, [userTeamId]: "Skipped" },
+    };
+    finalizeLot(resolvedLot);
   };
 
   const canHammerLot =
@@ -1432,9 +1459,9 @@ export function AuctionFloor({
                         )}
                       </div>
 
-                      {!lot.resolved && lot.withdrawnReasons[userTeamId] === "Skipped" ? (
+                      {lot.withdrawnReasons[userTeamId] === "Skipped" ? (
                         <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
-                          USER SKIPPED · AI BIDDING
+                          PROCESSING AI AUCTION...
                         </div>
                       ) : (
                         !lot.resolved &&

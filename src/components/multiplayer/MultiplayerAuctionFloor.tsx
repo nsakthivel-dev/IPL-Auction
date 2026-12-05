@@ -694,7 +694,7 @@ export function MultiplayerAuctionFloor({
 
                     {userSkippedCurrent && !lot.resolved ? (
                       <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
-                        USER SKIPPED · AI BIDDING
+                        PROCESSING AI AUCTION...
                       </div>
                     ) : (
                       !lot.resolved &&

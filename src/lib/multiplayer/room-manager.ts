@@ -1003,6 +1003,127 @@ export class MultiplayerRoomManager {
     this.emitRoomUpdate(room);
   }
 
+  private resolveLotInBackground(
+    room: StoredRoomRecord,
+    player: AuctionPlayer,
+    remainingPool: AuctionPlayer[],
+    initialBid: number | null,
+    initialLeader: string | null,
+    initialBids: Array<{
+      sequence: number;
+      teamId: string;
+      amountCr: number;
+      timestamp: number;
+    }>,
+    withdrawnTeams: Set<string>,
+    excludedTeamIds: Set<string>
+  ): {
+    outcome: "SOLD" | "UNSOLD";
+    leader: string | null;
+    amountCr: number | null;
+    lotBids: Array<{
+      sequence: number;
+      teamId: string;
+      amountCr: number;
+      timestamp: number;
+    }>;
+  } {
+    const st = room.auctionState!;
+    const runtimeMap = buildFranchiseRuntimeMap(
+      this.dataset.franchises,
+      this.dataset.retainedPlayers,
+      st.purchased
+    );
+    const analysesCache = Object.fromEntries(
+      Object.entries(runtimeMap).map(([tid, rt]) => [
+        tid,
+        analyzeFranchiseSquad(rt, this.dataset.playerStatistics),
+      ])
+    );
+
+    let currentBid = initialBid;
+    let leader = initialLeader;
+    const lotBids = [...initialBids];
+    const withdrawn = new Set<string>(withdrawnTeams);
+
+    for (let step = 0; step < 75; step++) {
+      const res = evaluateAllAiFranchises(
+        runtimeMap,
+        "",
+        player,
+        remainingPool,
+        currentBid,
+        leader,
+        withdrawn,
+        this.dataset.playerStatistics,
+        analysesCache,
+        undefined,
+        excludedTeamIds
+      );
+      for (const w of res.newlyWithdrawn) {
+        withdrawn.add(w.teamId);
+      }
+      if (!res.winningBid) break;
+      currentBid = res.winningBid.amountCr;
+      leader = res.winningBid.teamId;
+      lotBids.push({
+        sequence: lotBids.length + 1,
+        teamId: leader,
+        amountCr: currentBid,
+        timestamp: Date.now(),
+      });
+    }
+
+    if (leader && currentBid !== null) {
+      const commit = commitAtomicPurchase(
+        this.dataset.franchises,
+        this.dataset.retainedPlayers,
+        st.purchased,
+        player,
+        leader,
+        currentBid,
+        st.round
+      );
+      if (commit.ok) {
+        st.purchased = commit.purchasedPlayers;
+        st.soldBidHistories = {
+          ...(st.soldBidHistories ?? {}),
+          [player.id]: lotBids,
+        };
+        st.feed = [
+          {
+            id: crypto.randomUUID(),
+            type: "SOLD",
+            teamId: leader,
+            amountCr: currentBid,
+            message: `Player sold to ${leader} for ${formatCr(currentBid)}.`,
+            timestamp: Date.now(),
+          },
+          ...st.feed.slice(0, 79),
+        ];
+        this.pushSystemChat(
+          room,
+          `SOLD: ${player.name} → ${leader} for ${formatCr(currentBid)}`
+        );
+        return { outcome: "SOLD", leader, amountCr: currentBid, lotBids };
+      }
+    }
+
+    if (!st.unsoldIds.includes(player.id)) {
+      st.unsoldIds = [...st.unsoldIds, player.id];
+    }
+    st.feed = [
+      {
+        id: crypto.randomUUID(),
+        type: "UNSOLD",
+        message: `${player.name} goes UNSOLD.`,
+        timestamp: Date.now(),
+      },
+      ...st.feed.slice(0, 79),
+    ];
+    return { outcome: "UNSOLD", leader: null, amountCr: null, lotBids };
+  }
+
   private executeSkipCurrentSet(
     room: StoredRoomRecord,
     targetSetNo: number,
@@ -1046,22 +1167,9 @@ export class MultiplayerRoomManager {
         .map((id) => this.playerById.get(id))
         .filter((p): p is AuctionPlayer => Boolean(p));
 
-      let runtimeMap = buildFranchiseRuntimeMap(
-        this.dataset.franchises,
-        this.dataset.retainedPlayers,
-        st.purchased
-      );
-      const analysesCache = Object.fromEntries(
-        Object.entries(runtimeMap).map(([tid, rt]) => [
-          tid,
-          analyzeFranchiseSquad(rt, this.dataset.playerStatistics),
-        ])
-      );
-
-      // Preserve any existing AI lead on the active lot; otherwise start clean for AI-only auction
-      let currentBid: number | null = null;
-      let leader: string | null = null;
-      const lotBids: Array<{
+      let initialBid: number | null = null;
+      let initialLeader: string | null = null;
+      let initialBids: Array<{
         sequence: number;
         teamId: string;
         amountCr: number;
@@ -1075,80 +1183,23 @@ export class MultiplayerRoomManager {
         st.lot.leaderTeamId &&
         !humanFranchiseIds.has(st.lot.leaderTeamId)
       ) {
-        currentBid = st.lot.currentBidCr;
-        leader = st.lot.leaderTeamId;
-        lotBids.push(...(st.currentLotBids ?? []));
+        initialBid = st.lot.currentBidCr;
+        initialLeader = st.lot.leaderTeamId;
+        initialBids = [...(st.currentLotBids ?? [])];
       }
 
-      const withdrawn = new Set<string>(humanFranchiseIds);
-      for (let step = 0; step < 75; step++) {
-        const res = evaluateAllAiFranchises(
-          runtimeMap,
-          "",
-          player,
-          remainingPool,
-          currentBid,
-          leader,
-          withdrawn,
-          this.dataset.playerStatistics,
-          analysesCache,
-          undefined,
-          humanFranchiseIds
-        );
-        for (const w of res.newlyWithdrawn) {
-          withdrawn.add(w.teamId);
-        }
-        if (!res.winningBid) break;
-        currentBid = res.winningBid.amountCr;
-        leader = res.winningBid.teamId;
-        lotBids.push({
-          sequence: lotBids.length + 1,
-          teamId: leader,
-          amountCr: currentBid,
-          timestamp: Date.now(),
-        });
-      }
-
-      if (leader && currentBid !== null) {
-        const commit = commitAtomicPurchase(
-          this.dataset.franchises,
-          this.dataset.retainedPlayers,
-          st.purchased,
-          player,
-          leader,
-          currentBid,
-          st.round
-        );
-        if (commit.ok) {
-          st.purchased = commit.purchasedPlayers;
-          st.soldBidHistories = {
-            ...(st.soldBidHistories ?? {}),
-            [player.id]: lotBids,
-          };
-          soldInSet++;
-          st.feed = [
-            {
-              id: crypto.randomUUID(),
-              type: "SOLD",
-              teamId: leader,
-              amountCr: currentBid,
-              message: `Player sold to ${leader} for ${formatCr(currentBid)}.`,
-              timestamp: Date.now(),
-            },
-            ...st.feed.slice(0, 79),
-          ];
-          this.pushSystemChat(
-            room,
-            `SOLD: ${player.name} → ${leader} for ${formatCr(currentBid)}`
-          );
-          continue;
-        }
-      }
-
-      if (!st.unsoldIds.includes(player.id)) {
-        st.unsoldIds = [...st.unsoldIds, player.id];
-      }
-      unsoldInSet++;
+      const result = this.resolveLotInBackground(
+        room,
+        player,
+        remainingPool,
+        initialBid,
+        initialLeader,
+        initialBids,
+        humanFranchiseIds,
+        humanFranchiseIds
+      );
+      if (result.outcome === "SOLD") soldInSet++;
+      else unsoldInSet++;
     }
 
     st.aiOnlySetNo = null;
@@ -1188,37 +1239,82 @@ export class MultiplayerRoomManager {
 
     const teamId = participant.franchiseId;
     const st = room.auctionState;
-    if (!st.lot.player || st.lot.resolved) {
+    const player = st.lot.player;
+    if (!player || st.lot.resolved) {
       return { ok: false, error: "Lot is already closed." };
     }
     if (st.lot.leaderTeamId === teamId) {
       return { ok: false, error: "Cannot skip while holding the highest bid." };
     }
 
-    if (!st.lot.withdrawnTeams.includes(teamId)) {
-      const nextWithdrawn = [...st.lot.withdrawnTeams, teamId];
-      const nextReasons = { ...st.lot.withdrawnReasons, [teamId]: "Skipped" };
+    const nextWithdrawn = st.lot.withdrawnTeams.includes(teamId)
+      ? [...st.lot.withdrawnTeams]
+      : [...st.lot.withdrawnTeams, teamId];
+    const nextReasons = { ...st.lot.withdrawnReasons, [teamId]: "Skipped" };
+    st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), teamId]));
 
-      if (st.lot.phase === "PLAYER_INTRODUCTION" || st.lot.phase === "COUNTDOWN") {
-        const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
-        st.countdownMs = dur;
-        st.phaseDurationMs = dur;
-        st.lot = {
-          ...st.lot,
-          phase: "OPEN_FOR_BIDDING",
-          withdrawnTeams: nextWithdrawn,
-          withdrawnReasons: nextReasons,
-        };
-      } else {
-        st.lot = {
-          ...st.lot,
-          withdrawnTeams: nextWithdrawn,
-          withdrawnReasons: nextReasons,
-        };
-      }
+    const humanFranchiseIds = new Set(
+      room.participants
+        .map((p) => p.franchiseId)
+        .filter((fid): fid is string => Boolean(fid))
+    );
+    const allHumansOut = room.participants.every(
+      (p) => !p.franchiseId || nextWithdrawn.includes(p.franchiseId)
+    );
+
+    if (allHumansOut) {
+      const remainingPool = st.queueIds
+        .slice(st.currentIndex + 1)
+        .map((id) => this.playerById.get(id))
+        .filter((p): p is AuctionPlayer => Boolean(p));
+
+      const result = this.resolveLotInBackground(
+        room,
+        player,
+        remainingPool,
+        st.lot.currentBidCr,
+        st.lot.leaderTeamId,
+        st.currentLotBids ?? [],
+        new Set(nextWithdrawn),
+        humanFranchiseIds
+      );
+
+      st.lot = {
+        ...st.lot,
+        phase: result.outcome,
+        resolved: true,
+        currentBidCr: result.amountCr,
+        leaderTeamId: result.leader,
+        bidCount: result.lotBids.length,
+        withdrawnTeams: nextWithdrawn,
+        withdrawnReasons: nextReasons,
+      };
+      st.currentLotBids = result.lotBids;
+      st.countdownMs = 1500;
+      st.phaseDurationMs = 1500;
+      this.persist(room);
+      this.emitRoomUpdate(room);
+      return { ok: true };
     }
 
-    st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), teamId]));
+    if (st.lot.phase === "PLAYER_INTRODUCTION" || st.lot.phase === "COUNTDOWN") {
+      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
+      st.countdownMs = dur;
+      st.phaseDurationMs = dur;
+      st.lot = {
+        ...st.lot,
+        phase: "OPEN_FOR_BIDDING",
+        withdrawnTeams: nextWithdrawn,
+        withdrawnReasons: nextReasons,
+      };
+    } else {
+      st.lot = {
+        ...st.lot,
+        withdrawnTeams: nextWithdrawn,
+        withdrawnReasons: nextReasons,
+      };
+    }
+
     this.aiCheckCountdown.set(room.roomId, 150);
     this.persist(room);
     this.emitRoomUpdate(room);
