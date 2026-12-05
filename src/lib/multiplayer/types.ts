@@ -94,6 +94,7 @@ export interface MultiplayerAuctionState {
   purchased: PurchasedPlayer[];
   unsoldIds: string[];
   skippedIds?: string[];
+  notAuctionedIds?: string[];
   aiOnlySetNo?: number | null;
   aiOnlySetCode?: string | null;
   aiOnlySetName?: string | null;
@@ -131,6 +132,10 @@ export interface PublicRoomSnapshot {
   remainingSetPlayers: RemainingSetPlayer[];
   unsoldCount: number;
   skippedCount: number;
+  notAuctionedCount?: number;
+  unsoldIds?: string[];
+  skippedIds?: string[];
+  notAuctionedIds?: string[];
   aiOnlySetNo: number | null;
   aiOnlySetCode: string | null;
   aiOnlySetName: string | null;
@@ -204,6 +209,7 @@ export interface FinalAuctionResultsPayload {
     totalPlayersSold: number;
     totalUnsold: number;
     totalSkipped: number;
+    totalNotAuctioned?: number;
     totalSpendCr: number;
   };
   franchises: Record<string, PublicFranchiseResult>;

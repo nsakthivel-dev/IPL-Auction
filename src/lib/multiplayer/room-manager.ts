@@ -35,15 +35,15 @@ function getPhaseDurationMs(phase: AuctionStatePhase): number {
     case "PLAYER_INTRODUCTION":
       return 5000;
     case "OPEN_FOR_BIDDING":
-      return 20000;
-    case "BID_UPDATE":
       return 10000;
+    case "BID_UPDATE":
+      return 8000;
     case "GOING_ONCE":
-      return 5000;
+      return 3000;
     case "GOING_TWICE":
-      return 5000;
+      return 3000;
     case "FINAL_CALL":
-      return 5000;
+      return 3000;
     default:
       return 0;
   }
@@ -74,6 +74,7 @@ export class MultiplayerRoomManager {
   private aiCheckCountdown = new Map<string, number>();
   private lastBidAt = new Map<string, number>();
   private processedRequestIds = new Set<string>();
+  private skipInProgress = new Set<string>();
   private listeners = new Set<RoomBroadcastListener>();
 
   constructor() {
@@ -808,15 +809,73 @@ export class MultiplayerRoomManager {
     return { ok: true };
   }
 
+  endAuction(
+    roomId: string,
+    hostUserId: string
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(roomId);
+    if (!room) return { ok: false, error: "Room not found." };
+    if (room.hostUserId !== hostUserId) {
+      return { ok: false, error: "Only the room host can end the auction." };
+    }
+    if (room.status === "COMPLETED") {
+      return { ok: false, error: "Auction is already completed." };
+    }
+    if (room.status === "WAITING") {
+      return { ok: false, error: "Auction has not started yet." };
+    }
+
+    this.stopTimer(room.roomId);
+    this.stopPollTimer(room.roomId);
+    this.activePolls.delete(room.roomId);
+
+    const st = room.auctionState;
+    if (st) {
+      // Safely cancel any unresolved active lot without fabricating a sale
+      if (!st.lot.resolved) {
+        st.lot = {
+          ...st.lot,
+          phase: "READY",
+          resolved: true,
+          currentBidCr: null,
+          leaderTeamId: null,
+        };
+      }
+      st.currentLotBids = [];
+
+      const purchasedIds = new Set(st.purchased.map((p) => p.id));
+      const unsoldSet = new Set(st.unsoldIds);
+      const skippedSet = new Set(st.skippedIds ?? []);
+      st.notAuctionedIds = st.queueIds.filter(
+        (id) => !purchasedIds.has(id) && !unsoldSet.has(id) && !skippedSet.has(id)
+      );
+      st.countdownMs = 0;
+      st.phaseDurationMs = 0;
+    }
+
+    room.status = "COMPLETED";
+    this.pushSystemChat(
+      room,
+      "Auction ended manually by host. All completed transactions have been saved."
+    );
+    this.persist(room);
+    persistFinalResultsIfCompleted(room);
+    this.emitRoomUpdate(room);
+    return { ok: true };
+  }
+
   requestSkipSet(
     roomId: string,
     userId: string,
     durationMs = 20000
-  ): { ok: true; poll: SkipSetPoll } | { ok: false; error: string } {
+  ): { ok: true; poll: SkipSetPoll | null; skippedImmediately?: boolean } | { ok: false; error: string } {
     const room = this.rooms.get(roomId);
     if (!room) return { ok: false, error: "Room not found." };
     if ((room.status !== "LIVE" && room.status !== "PAUSED") || !room.auctionState) {
       return { ok: false, error: "Skip Set is only available during an active auction." };
+    }
+    if (this.skipInProgress.has(roomId)) {
+      return { ok: false, error: "Skip Set is already processing." };
     }
     const participant = room.participants.find((p) => p.userId === userId);
     if (!participant) {
@@ -830,6 +889,17 @@ export class MultiplayerRoomManager {
       return { ok: false, error: "No active auction set to skip." };
     }
 
+    const totalHumans = Math.max(1, room.participants.length);
+    const setName = getOfficialSetCategory(currentPlayer.setCode);
+
+    // Solo mode (1 human in room): skip voting entirely and process immediately
+    if (totalHumans <= 1) {
+      this.stopPollTimer(roomId);
+      this.activePolls.delete(roomId);
+      this.executeSkipCurrentSet(room, currentPlayer.setNo, currentPlayer.setCode, setName);
+      return { ok: true, poll: null, skippedImmediately: true };
+    }
+
     const existing = this.activePolls.get(roomId);
     if (existing && existing.status === "ACTIVE") {
       return { ok: false, error: "A skip-set vote is already in progress." };
@@ -837,20 +907,19 @@ export class MultiplayerRoomManager {
 
     this.stopPollTimer(roomId);
     const now = Date.now();
-    const totalHumans = Math.max(1, room.participants.length);
     const requiredMajority = Math.floor(totalHumans / 2) + 1;
     const poll: SkipSetPoll = {
       pollId: crypto.randomUUID(),
       setNo: currentPlayer.setNo,
       setCode: currentPlayer.setCode,
-      setName: getOfficialSetCategory(currentPlayer.setCode),
+      setName,
       requestedByUserId: participant.userId,
       requestedByName: participant.displayName,
       status: "ACTIVE",
-      votes: {},
-      skipCount: 0,
+      votes: { [participant.userId]: "SKIP" },
+      skipCount: 1,
       continueCount: 0,
-      remainingVoters: totalHumans,
+      remainingVoters: Math.max(0, totalHumans - 1),
       requiredMajority,
       totalHumans,
       remainingMs: durationMs,
@@ -898,6 +967,9 @@ export class MultiplayerRoomManager {
     if (Date.now() >= poll.expiresAt) {
       this.expireSkipPoll(room, poll);
       return { ok: false, error: "This skip-set vote has expired." };
+    }
+    if (poll.votes[participant.userId]) {
+      return { ok: false, error: "You have already voted in this skip-set poll." };
     }
 
     poll.votes[participant.userId] = vote;
@@ -1131,7 +1203,9 @@ export class MultiplayerRoomManager {
     targetSetName: string
   ) {
     const st = room.auctionState;
-    if (!st) return;
+    if (!st || this.skipInProgress.has(room.roomId)) return;
+    this.skipInProgress.add(room.roomId);
+    try {
 
     const humanFranchiseIds = new Set(
       room.participants
@@ -1218,6 +1292,9 @@ export class MultiplayerRoomManager {
       st.currentIndex = st.queueIds.length - 1;
     }
     this.advanceToNextLot(room);
+    } finally {
+      this.skipInProgress.delete(room.roomId);
+    }
   }
 
   skipCurrentPlayer(
@@ -2095,6 +2172,10 @@ export class MultiplayerRoomManager {
       remainingSetPlayers,
       unsoldCount: st?.unsoldIds.length ?? 0,
       skippedCount: st?.skippedIds?.length ?? 0,
+      notAuctionedCount: st?.notAuctionedIds?.length ?? 0,
+      unsoldIds: st?.unsoldIds ?? [],
+      skippedIds: st?.skippedIds ?? [],
+      notAuctionedIds: st?.notAuctionedIds ?? [],
       aiOnlySetNo: st?.aiOnlySetNo ?? null,
       aiOnlySetCode: st?.aiOnlySetCode ?? null,
       aiOnlySetName: st?.aiOnlySetName ?? null,

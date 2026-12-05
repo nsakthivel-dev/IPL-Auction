@@ -80,8 +80,9 @@ export function MultiplayerResults({ snapshot, currentUserId }: Props) {
             ROOM {snapshot.roomCode} COMPLETE
           </h1>
           <p className="font-mono mt-1 text-xs text-neutral-400">
-            {snapshot.purchasedPlayers.length} players sold • {snapshot.unsoldCount} unsold
-            {(snapshot.skippedCount ?? 0) > 0 ? ` • ${snapshot.skippedCount} skipped` : ""} • Total spend{" "}
+            {snapshot.purchasedPlayers.length} sold • {snapshot.unsoldCount} unsold
+            {(snapshot.skippedCount ?? 0) > 0 ? ` • ${snapshot.skippedCount} skipped` : ""}
+            {(snapshot.notAuctionedCount ?? 0) > 0 ? ` • ${snapshot.notAuctionedCount} not auctioned` : ""} • Total spend{" "}
             <strong className="text-[#e8a838]">{formatCr(totalSpend)}</strong>
           </p>
         </div>

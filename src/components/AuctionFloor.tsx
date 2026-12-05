@@ -52,6 +52,7 @@ import type {
 } from "@/lib/types";
 import type { SoloLotSnapshot } from "@/lib/solo-session";
 import type { InspectablePlayer } from "./PlayerAnalyticsModal";
+import { PlayerCareerStatsGrid } from "./PlayerCareerStatsGrid";
 
 interface Props {
   userTeamId: string;
@@ -76,6 +77,7 @@ interface Props {
   ) => void;
   onStartAcceleratedRound: () => void;
   onResetAuction: () => void;
+  onEndAuction?: () => void;
   onInspectPlayer: (p: InspectablePlayer) => void;
 }
 
@@ -112,15 +114,15 @@ function getPhaseDurationMs(phase: AuctionStatePhase): number {
     case "PLAYER_INTRODUCTION":
       return 5000;
     case "OPEN_FOR_BIDDING":
-      return 20000;
-    case "BID_UPDATE":
       return 10000;
+    case "BID_UPDATE":
+      return 8000;
     case "GOING_ONCE":
-      return 5000;
+      return 3000;
     case "GOING_TWICE":
-      return 5000;
+      return 3000;
     case "FINAL_CALL":
-      return 5000;
+      return 3000;
     default:
       return 0;
   }
@@ -146,6 +148,7 @@ export function AuctionFloor({
   onBatchResolve,
   onStartAcceleratedRound,
   onResetAuction,
+  onEndAuction,
   onInspectPlayer,
 }: Props) {
   const currentPlayer = auctionStarted ? auctionQueue[currentIndex] || null : null;
@@ -164,8 +167,8 @@ export function AuctionFloor({
   const hasMatchingSnapshot =
     Boolean(
       auctionStarted &&
-        currentPlayer &&
-        initialLotSnapshot?.lot.player?.id === currentPlayer.id
+      currentPlayer &&
+      initialLotSnapshot?.lot.player?.id === currentPlayer.id
     );
 
   const [lot, setLot] = useState<LotMachineState>(() =>
@@ -181,6 +184,7 @@ export function AuctionFloor({
   );
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [confirmEndOpen, setConfirmEndOpen] = useState(false);
   const [auctionCompletedEarly, setAuctionCompletedEarly] = useState(false);
   const [countdownMs, setCountdownMs] = useState<number>(() =>
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.countdownMs : 0
@@ -582,9 +586,8 @@ export function AuctionFloor({
       appendFeed({
         type: "FINAL_CALL",
         teamId: lot.leaderTeamId ?? undefined,
-        message: `Final call${
-          lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
-        }...`,
+        message: `Final call${lot.leaderTeamId ? ` — ${lot.leaderTeamId} at ${formatCr(lot.currentBidCr!)}` : ""
+          }...`,
       });
       const dur = getPhaseDurationMs("FINAL_CALL");
       setCountdownMs(dur);
@@ -786,6 +789,18 @@ export function AuctionFloor({
     onBatchResolve(soldBatch, unsoldBatch);
   };
 
+  const handleSkipSet = () => {
+    if (!currentPlayer || !auctionStarted || isPaused) return;
+    let count = 0;
+    for (let i = currentIndex; i < auctionQueue.length; i++) {
+      if (auctionQueue[i].setNo !== currentPlayer.setNo) break;
+      count++;
+    }
+    if (count > 0) {
+      handleBatchSimulate(count);
+    }
+  };
+
   const auctionFinished =
     auctionStarted && (currentIndex >= auctionQueue.length || auctionCompletedEarly);
   const phaseBadge = PHASE_BADGE[lot.phase];
@@ -854,11 +869,10 @@ export function AuctionFloor({
 
           {auctionStarted && !auctionFinished && (
             <span
-              className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${
-                isPaused
+              className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${isPaused
                   ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
                   : phaseBadge.cls
-              }`}
+                }`}
             >
               {isPaused ? "PAUSED" : phaseBadge.label}
             </span>
@@ -879,11 +893,10 @@ export function AuctionFloor({
               <>
                 <button
                   onClick={() => setIsPaused((p) => !p)}
-                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${
-                    isPaused
+                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-bold ${isPaused
                       ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30"
                       : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                  }`}
+                    }`}
                 >
                   {isPaused ? (
                     <>
@@ -896,6 +909,16 @@ export function AuctionFloor({
                       Pause Auction
                     </>
                   )}
+                </button>
+
+                <button
+                  onClick={handleSkipSet}
+                  disabled={isPaused || !currentPlayer}
+                  className="inline-flex items-center gap-1 border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 disabled:opacity-40"
+                  title="Skip the remaining players in this set immediately using AI strategy"
+                >
+                  <SkipForward className="h-3 w-3" />
+                  Skip Set
                 </button>
 
                 <button
@@ -914,6 +937,16 @@ export function AuctionFloor({
                 >
                   <SkipForward className="h-3 w-3 text-amber-400" />
                   Sim All
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setConfirmEndOpen(true)}
+                  className="inline-flex items-center gap-1 border border-rose-500/60 bg-rose-600/20 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-rose-200 hover:bg-rose-600/35"
+                  title="End this auction and generate final squad results"
+                >
+                  <XCircle className="h-3 w-3" />
+                  End Auction
                 </button>
               </>
             )
@@ -974,28 +1007,27 @@ export function AuctionFloor({
                         lot.phase === "SOLD" ||
                         lot.phase === "UNSOLD") && (
                         <div
-                          className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${
-                            lot.phase === "SOLD"
+                          className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
                               ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
                               : lot.phase === "UNSOLD"
-                              ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
-                              : lot.phase === "FINAL_CALL"
-                              ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
-                              : lot.phase === "GOING_TWICE"
-                              ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-                              : "border-orange-500/50 bg-orange-500/15 text-orange-200"
-                          }`}
+                                ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
+                                : lot.phase === "FINAL_CALL"
+                                  ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
+                                  : lot.phase === "GOING_TWICE"
+                                    ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                                    : "border-orange-500/50 bg-orange-500/15 text-orange-200"
+                            }`}
                         >
                           <span>
                             {lot.phase === "GOING_ONCE"
                               ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
                               : lot.phase === "GOING_TWICE"
-                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                              : lot.phase === "FINAL_CALL"
-                              ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
-                              : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
-                              ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
-                              : "UNSOLD"}
+                                ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                                : lot.phase === "FINAL_CALL"
+                                  ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
+                                  : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
+                                    ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
+                                    : "UNSOLD"}
                           </span>
                           {!lot.resolved && (
                             <span className="font-mono tabular-nums">{countdownSec}s</span>
@@ -1166,13 +1198,12 @@ export function AuctionFloor({
                   <div className="flex items-center gap-3">
                     {!lot.resolved && phaseDurationMs > 0 && (
                       <span
-                        className={`inline-flex items-center gap-1.5 font-mono font-extrabold ${
-                          lot.phase === "GOING_ONCE" ||
-                          lot.phase === "GOING_TWICE" ||
-                          lot.phase === "FINAL_CALL"
+                        className={`inline-flex items-center gap-1.5 font-mono font-extrabold ${lot.phase === "GOING_ONCE" ||
+                            lot.phase === "GOING_TWICE" ||
+                            lot.phase === "FINAL_CALL"
                             ? "text-rose-400"
                             : "text-amber-300"
-                        }`}
+                          }`}
                       >
                         <Timer className="h-3.5 w-3.5" />
                         {isPaused ? "PAUSED" : `${countdownSec}s`}
@@ -1191,41 +1222,40 @@ export function AuctionFloor({
                 {!lot.resolved && phaseDurationMs > 0 && (
                   <div className="h-1 w-full bg-slate-900">
                     <div
-                      className={`h-full transition-all duration-100 ${
-                        isPaused
+                      className={`h-full transition-all duration-100 ${isPaused
                           ? "bg-amber-500/50"
                           : lot.phase === "GOING_ONCE" ||
                             lot.phase === "GOING_TWICE" ||
                             lot.phase === "FINAL_CALL"
-                          ? "bg-rose-500"
-                          : "bg-amber-400"
-                      }`}
+                            ? "bg-rose-500"
+                            : "bg-amber-400"
+                        }`}
                       style={{ width: `${countdownPct}%` }}
                     />
                   </div>
                 )}
 
-                {/* Player Identity & Bid Display */}
+                {/* Player Identity, Career Statistics & Bid Display */}
                 <div
                   key={currentPlayer.id}
-                  className="animate-lot-enter grid gap-6 p-6 sm:grid-cols-12 sm:items-center"
+                  className="animate-lot-enter space-y-3 p-4 sm:p-5"
                 >
-                  <button
-                    type="button"
-                    onClick={() => onInspectPlayer({ kind: "auction", data: currentPlayer })}
-                    title="View full player profile and statistics"
-                    className="group relative mx-auto h-60 w-48 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-5 sm:h-68 sm:w-full"
-                  >
-                    <img
-                      src={imgSrc}
-                      onError={() => setImgSrc("/assets/players/placeholder.svg")}
-                      alt={currentPlayer.name}
-                      className="h-full w-full object-contain object-bottom p-2 transition duration-300 group-hover:scale-[1.02]"
-                    />
-                  </button>
+                  <div className="grid items-center gap-4 sm:grid-cols-12">
+                    <button
+                      type="button"
+                      onClick={() => onInspectPlayer({ kind: "auction", data: currentPlayer })}
+                      title="View full player profile and statistics"
+                      className="group relative mx-auto h-40 w-36 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-4 sm:h-44 sm:w-full"
+                    >
+                      <img
+                        src={imgSrc}
+                        onError={() => setImgSrc("/assets/players/placeholder.svg")}
+                        alt={currentPlayer.name}
+                        className="h-full w-full object-contain object-bottom p-1.5 transition duration-300 group-hover:scale-[1.02]"
+                      />
+                    </button>
 
-                  <div className="space-y-5 sm:col-span-7">
-                    <div>
+                    <div className="min-w-0 space-y-2 sm:col-span-8">
                       <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
                         <span className="text-amber-400">{currentPlayer.role}</span>
                         <span className="text-slate-600">•</span>
@@ -1236,137 +1266,130 @@ export function AuctionFloor({
                         >
                           {currentPlayer.country}
                         </span>
-                        {currentPlayer.ipl2026Team && (
-                          <>
-                            <span className="text-slate-600">•</span>
-                            <span className="text-slate-300">
-                              IPL 2026: {currentPlayer.ipl2026Team}
-                            </span>
-                          </>
-                        )}
+                        <span className="text-slate-600">•</span>
+                        <span className="border border-white/10 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-300">
+                          {currentPlayer.cappedStatus}
+                        </span>
                       </div>
 
-                      <h2 className="mt-1.5 text-3xl font-black tracking-tight text-white sm:text-4xl">
+                      <h2 className="truncate text-2xl font-black tracking-tight text-white sm:text-3xl">
                         {currentPlayer.name}
                       </h2>
-                      <p className="mt-1 text-xs text-slate-400">
-                        Age {currentPlayer.age} • {currentPlayer.battingHand || "N/A"}
-                        {currentPlayer.bowlingStyle ? ` • ${currentPlayer.bowlingStyle}` : ""}
-                      </p>
-                    </div>
 
-                    {/* Clean Inline Statistics Strip */}
-                    <div className="grid grid-cols-3 border-y border-white/[0.08] py-3 text-left">
-                      <div className="pr-3">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          IPL Appearances
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-white/[0.08] pt-2 text-xs text-slate-300">
+                        <div>
+                          <span className="text-[10px] uppercase tracking-wider text-slate-500">Age: </span>
+                          <span className="font-semibold text-white">{currentPlayer.age}</span>
                         </div>
-                        <div className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
-                          {currentPlayer.caps.ipl ?? "—"}
+                        <div>
+                          <span className="text-[10px] uppercase tracking-wider text-slate-500">Set: </span>
+                          <span className="font-mono font-semibold text-sky-300">
+                            {currentPlayer.setNo} ({currentPlayer.setCode})
+                          </span>
                         </div>
-                      </div>
-                      <div className="border-l border-white/[0.08] px-3">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          IPL 2026
+                        <div className="truncate">
+                          <span className="text-[10px] uppercase tracking-wider text-slate-500">Bat: </span>
+                          <span className="font-medium text-slate-200">{currentPlayer.battingHand || "N/A"}</span>
                         </div>
-                        <div className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
-                          {currentPlayer.caps.ipl2026 ?? "—"}
+                        <div className="truncate">
+                          <span className="text-[10px] uppercase tracking-wider text-slate-500">Bowl: </span>
+                          <span className="font-medium text-slate-200">{currentPlayer.bowlingStyle || "N/A"}</span>
                         </div>
-                      </div>
-                      <div className="border-l border-white/[0.08] pl-3">
-                        <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                          T20Is
-                        </div>
-                        <div className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
-                          {currentPlayer.caps.t20 ?? "—"}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Broadcast Price & Leading Franchise Strip */}
-                    <div className="grid grid-cols-3 items-center gap-3 bg-[#050811] px-4 py-3.5 border border-white/[0.08]">
-                      <div>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Base Price
-                        </div>
-                        <div className="mt-0.5 text-base font-bold tabular-nums text-slate-200">
-                          {formatCr(currentPlayer.reservePriceCr)}
-                        </div>
-                      </div>
-
-                      <div key={`bid-${lot.bidCount}`} className={lot.bidCount > 0 ? "animate-bid-pulse" : ""}>
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
-                          {lot.currentBidCr !== null ? "Current Bid" : "Opening At"}
-                        </div>
-                        <div className="mt-0.5 text-2xl font-black tracking-tight tabular-nums text-amber-400 sm:text-3xl">
-                          {formatCr(lot.currentBidCr ?? currentPlayer.reservePriceCr)}
-                        </div>
-                      </div>
-
-                      <div className="text-right">
-                        <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                          Leading Franchise
-                        </div>
-                        {lot.leaderTeamId ? (
-                          <div
-                            key={`lead-${lot.leaderTeamId}-${lot.bidCount}`}
-                            className="animate-bid-pulse mt-0.5 flex items-center justify-end gap-2"
-                          >
-                            {runtimeMap[lot.leaderTeamId]?.franchise.logoPath && (
-                              <img
-                                src={runtimeMap[lot.leaderTeamId].franchise.logoPath!}
-                                alt={lot.leaderTeamId}
-                                className="h-6 w-6 object-contain"
-                              />
-                            )}
-                            <span className="text-lg font-black text-white">
-                              {lot.leaderTeamId}
-                            </span>
-                          </div>
-                        ) : (
-                          <div className="mt-1 text-xs font-semibold text-slate-500">
-                            Awaiting Bid
+                        {currentPlayer.ipl2026Team && (
+                          <div className="col-span-2">
+                            <span className="text-[10px] uppercase tracking-wider text-slate-500">IPL 2026 Team: </span>
+                            <span className="font-bold text-amber-300">{currentPlayer.ipl2026Team}</span>
                           </div>
                         )}
                       </div>
                     </div>
+                  </div>
 
-                    {auctionStarted &&
-                      (lot.phase === "GOING_ONCE" ||
-                        lot.phase === "GOING_TWICE" ||
-                        lot.phase === "FINAL_CALL" ||
-                        lot.phase === "SOLD" ||
-                        lot.phase === "UNSOLD") && (
+                  {/* IPL & T20I Career Statistics */}
+                  <PlayerCareerStatsGrid player={currentPlayer} />
+
+                  {/* Broadcast Price & Leading Franchise Strip */}
+                  <div className="grid grid-cols-3 items-center gap-3 border border-white/[0.08] bg-[#050811] px-4 py-3">
+                    <div>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Base Price
+                      </div>
+                      <div className="mt-0.5 text-base font-bold tabular-nums text-slate-200">
+                        {formatCr(currentPlayer.reservePriceCr)}
+                      </div>
+                    </div>
+
+                    <div key={`bid-${lot.bidCount}`} className={lot.bidCount > 0 ? "animate-bid-pulse" : ""}>
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+                        {lot.currentBidCr !== null ? "Current Bid" : "Opening At"}
+                      </div>
+                      <div className="mt-0.5 text-2xl font-black tracking-tight tabular-nums text-amber-400 sm:text-3xl">
+                        {formatCr(lot.currentBidCr ?? currentPlayer.reservePriceCr)}
+                      </div>
+                    </div>
+
+                    <div className="text-right">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                        Leading Franchise
+                      </div>
+                      {lot.leaderTeamId ? (
                         <div
-                          className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${
-                            lot.phase === "SOLD"
-                              ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                              : lot.phase === "UNSOLD"
-                              ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
-                              : lot.phase === "FINAL_CALL"
-                              ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
-                              : lot.phase === "GOING_TWICE"
-                              ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-                              : "border-orange-500/50 bg-orange-500/15 text-orange-200"
-                          }`}
+                          key={`lead-${lot.leaderTeamId}-${lot.bidCount}`}
+                          className="animate-bid-pulse mt-0.5 flex items-center justify-end gap-2"
                         >
-                          <span>
-                            {lot.phase === "GOING_ONCE"
-                              ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                              : lot.phase === "GOING_TWICE"
-                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                              : lot.phase === "FINAL_CALL"
-                              ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
-                              : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
-                              ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
-                              : "UNSOLD"}
-                          </span>
-                          {!lot.resolved && (
-                            <span className="font-mono tabular-nums">{countdownSec}s</span>
+                          {runtimeMap[lot.leaderTeamId]?.franchise.logoPath && (
+                            <img
+                              src={runtimeMap[lot.leaderTeamId].franchise.logoPath!}
+                              alt={lot.leaderTeamId}
+                              className="h-6 w-6 object-contain"
+                            />
                           )}
+                          <span className="text-lg font-black text-white">
+                            {lot.leaderTeamId}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="mt-1 text-xs font-semibold text-slate-500">
+                          Awaiting Bid
                         </div>
                       )}
+                    </div>
                   </div>
+
+                  {auctionStarted &&
+                    (lot.phase === "GOING_ONCE" ||
+                      lot.phase === "GOING_TWICE" ||
+                      lot.phase === "FINAL_CALL" ||
+                      lot.phase === "SOLD" ||
+                      lot.phase === "UNSOLD") && (
+                      <div
+                        className={`flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
+                            ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                            : lot.phase === "UNSOLD"
+                              ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
+                              : lot.phase === "FINAL_CALL"
+                                ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
+                                : lot.phase === "GOING_TWICE"
+                                  ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                                  : "border-orange-500/50 bg-orange-500/15 text-orange-200"
+                          }`}
+                      >
+                        <span>
+                          {lot.phase === "GOING_ONCE"
+                            ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                            : lot.phase === "GOING_TWICE"
+                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                              : lot.phase === "FINAL_CALL"
+                                ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
+                                : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
+                                  ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
+                                  : "UNSOLD"}
+                        </span>
+                        {!lot.resolved && (
+                          <span className="font-mono tabular-nums">{countdownSec}s</span>
+                        )}
+                      </div>
+                    )}
                 </div>
 
                 {/* USER FRANCHISE CONTROL PANEL */}
@@ -1453,8 +1476,8 @@ export function AuctionFloor({
                             {setProgress?.isLastInSet && setProgress.nextSetCode
                               ? `NEXT SET (SET ${setProgress.nextSetNo} • ${setProgress.nextSetCode})`
                               : currentIndex + 1 >= auctionQueue.length
-                              ? "VIEW AUCTION SUMMARY"
-                              : "NEXT PLAYER"}
+                                ? "VIEW AUCTION SUMMARY"
+                                : "NEXT PLAYER"}
                           </button>
                         )}
                       </div>
@@ -1509,15 +1532,14 @@ export function AuctionFloor({
               return (
                 <div
                   key={sn}
-                  className={`flex flex-col justify-between border p-2.5 transition ${
-                    isLeading
+                  className={`flex flex-col justify-between border p-2.5 transition ${isLeading
                       ? "border-amber-400 bg-amber-500/15"
                       : isBidding
-                      ? "border-emerald-500/50 bg-emerald-500/10"
-                      : isWithdrawnOrIneligible
-                      ? "border-white/5 bg-[#060a14]/70 opacity-75"
-                      : "border-white/10 bg-[#060a14]"
-                  }`}
+                        ? "border-emerald-500/50 bg-emerald-500/10"
+                        : isWithdrawnOrIneligible
+                          ? "border-white/5 bg-[#060a14]/70 opacity-75"
+                          : "border-white/10 bg-[#060a14]"
+                    }`}
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <div className="flex items-center gap-2">
@@ -1525,9 +1547,8 @@ export function AuctionFloor({
                         <img
                           src={st.franchise.logoPath}
                           alt={sn}
-                          className={`h-7 w-7 shrink-0 object-contain ${
-                            isLeading || isBidding ? "scale-105" : ""
-                          }`}
+                          className={`h-7 w-7 shrink-0 object-contain ${isLeading || isBidding ? "scale-105" : ""
+                            }`}
                         />
                       )}
                       <div>
@@ -1547,9 +1568,8 @@ export function AuctionFloor({
 
                     <div className="text-right">
                       <span
-                        className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${
-                          COMP_BADGE[info.status]
-                        }`}
+                        className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${COMP_BADGE[info.status]
+                          }`}
                       >
                         {info.status}
                       </span>
@@ -1604,17 +1624,16 @@ export function AuctionFloor({
                       <img src={teamLogo} alt={ev.teamId} className="h-4 w-4 shrink-0 object-contain" />
                     )}
                     <span
-                      className={`truncate ${
-                        ev.type === "SOLD"
+                      className={`truncate ${ev.type === "SOLD"
                           ? "font-bold text-emerald-300"
                           : ev.type === "UNSOLD"
-                          ? "font-bold text-rose-300"
-                          : ev.type === "WITHDRAW"
-                          ? "text-slate-400"
-                          : ev.teamId === userTeamId
-                          ? "font-bold text-amber-300"
-                          : "text-slate-200"
-                      }`}
+                            ? "font-bold text-rose-300"
+                            : ev.type === "WITHDRAW"
+                              ? "text-slate-400"
+                              : ev.teamId === userTeamId
+                                ? "font-bold text-amber-300"
+                                : "text-slate-200"
+                        }`}
                     >
                       {ev.message}
                     </span>
@@ -1630,6 +1649,43 @@ export function AuctionFloor({
           </div>
         )}
       </div>
+
+      {confirmEndOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md border border-rose-500/40 bg-[#0d1322] p-6 shadow-2xl">
+            <div className="flex items-center gap-2.5 text-rose-300">
+              <AlertTriangle className="h-5 w-5 shrink-0" />
+              <h3 className="font-display text-lg font-extrabold uppercase tracking-wider text-white">
+                End Auction Early?
+              </h3>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-slate-300">
+              Are you sure you want to end this auction? All completed transactions will be saved and the final squad results will be generated.
+            </p>
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmEndOpen(false)}
+                className="border border-white/15 bg-slate-900 px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmEndOpen(false);
+                  setIsPaused(false);
+                  setAuctionCompletedEarly(true);
+                  onEndAuction?.();
+                }}
+                className="bg-rose-600 px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-white hover:bg-rose-500"
+              >
+                End Auction
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

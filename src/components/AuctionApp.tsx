@@ -21,6 +21,7 @@ import { CONFIRMED_TEAM_STORAGE_KEY } from "@/lib/stadiums";
 import type { IplDataset } from "@/lib/data-loader";
 import type { AuctionPlayer, PurchasedPlayer } from "@/lib/types";
 import { AuctionFloor } from "./AuctionFloor";
+import { LiveSquadsView } from "./LiveSquadsView";
 import { PlayerPoolView } from "./PlayerPoolView";
 import { SquadManagementView } from "./SquadManagementView";
 import { AdminSyncView } from "./AdminSyncView";
@@ -59,6 +60,8 @@ export function AuctionApp({
   const [purchasedPlayers, setPurchasedPlayers] = useState<PurchasedPlayer[]>([]);
   const [unsoldPool, setUnsoldPool] = useState<AuctionPlayer[]>([]);
   const [round, setRound] = useState<"initial" | "accelerated">("initial");
+  const [auctionEnded, setAuctionEnded] = useState<boolean>(false);
+  const [squadSubTab, setSquadSubTab] = useState<"all" | "xi">("all");
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayer | null>(null);
   const [txAuditLog, setTxAuditLog] = useState<TransactionAuditEntry[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -164,6 +167,7 @@ export function AuctionApp({
     setSessionId(freshSessionId);
     setSessionCreatedAt(Date.now());
     setAuctionStarted(false);
+    setAuctionEnded(false);
     setRound("initial");
     setAuctionQueue(freshQueue);
     setCurrentIndex(0);
@@ -346,6 +350,7 @@ export function AuctionApp({
     setSessionId(nextSessionId);
     setSessionCreatedAt(Date.now());
     setAuctionStarted(false);
+    setAuctionEnded(false);
     setRound("initial");
     setAuctionQueue(buildSetOrderedQueue(dataset.finalAuctionList));
     setCurrentIndex(0);
@@ -422,11 +427,10 @@ export function AuctionApp({
               <button
                 key={item.id}
                 onClick={() => setActiveTab(item.id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  activeTab === item.id
+                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition ${activeTab === item.id
                     ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
                     : "text-slate-300 hover:bg-slate-800/80 hover:text-white"
-                }`}
+                  }`}
               >
                 {item.icon}
                 <span>{item.label}</span>
@@ -474,11 +478,10 @@ export function AuctionApp({
         <div className="mx-auto flex max-w-[1440px] items-center overflow-hidden px-4 sm:px-6">
           <div className="flex shrink-0 items-center gap-2 border-r border-white/[0.08] py-2 pr-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
             <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                purchasedPlayers.length > 0
+              className={`h-1.5 w-1.5 rounded-full ${purchasedPlayers.length > 0
                   ? "bg-emerald-400 animate-pulse"
                   : "bg-slate-600"
-              }`}
+                }`}
             />
             <span>Live Sold</span>
           </div>
@@ -556,7 +559,48 @@ export function AuctionApp({
             </button>
           </div>
         )}
-        {activeTab === "auction" && (
+        {activeTab === "auction" && auctionEnded ? (
+          <div className="space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-4 border border-[#e8a838]/35 bg-[#12141a] p-6">
+              <div>
+                <div className="font-mono flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#e8a838]">
+                  <Trophy className="h-4 w-4" />
+                  <span>TATA IPL 2027 • Final Solo Auction Results</span>
+                </div>
+                <h1 className="font-display mt-1.5 text-3xl font-extrabold uppercase tracking-tight text-[#f5f2eb]">
+                  AUCTION COMPLETED
+                </h1>
+                <p className="font-mono mt-1 text-xs text-neutral-400">
+                  {purchasedPlayers.length} sold • {unsoldPool.length} unsold •{" "}
+                  {Math.max(0, dataset.finalAuctionList.length - purchasedPlayers.length - unsoldPool.length)} not auctioned
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("pool")}
+                  className="border border-white/15 bg-[#0b0c10] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:border-white/30"
+                >
+                  Inspect Sets & Statuses
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetAuction}
+                  className="bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
+                >
+                  Start New Auction
+                </button>
+              </div>
+            </div>
+
+            <LiveSquadsView
+              runtimeMap={runtimeMap}
+              auctionId={`solo-${sessionId}`}
+              initialTeamId={selectedTeamId}
+              ownerByTeam={{ [selectedTeamId]: "You (Solo)" }}
+            />
+          </div>
+        ) : activeTab === "auction" && (
           <AuctionFloor
             key={sessionId}
             userTeamId={selectedTeamId}
@@ -578,6 +622,7 @@ export function AuctionApp({
             onBatchResolve={handleBatchResolve}
             onStartAcceleratedRound={handleStartAcceleratedRound}
             onResetAuction={handleResetAuction}
+            onEndAuction={() => setAuctionEnded(true)}
             onInspectPlayer={setInspectedPlayer}
           />
         )}
@@ -590,11 +635,26 @@ export function AuctionApp({
             tradedPlayers={dataset.tradedPlayers}
             purchasedPlayers={purchasedPlayers}
             unsoldPool={unsoldPool}
+            notAuctionedIds={
+              auctionEnded
+                ? dataset.finalAuctionList
+                  .filter(
+                    (p) =>
+                      !purchasedPlayers.some((s) => s.id === p.id) &&
+                      !unsoldPool.some((u) => u.id === p.id)
+                  )
+                  .map((p) => p.id)
+                : []
+            }
+            isCompleted={
+              auctionEnded ||
+              (auctionStarted && currentIndex >= auctionQueue.length && unsoldPool.length === 0)
+            }
             currentAuctionPlayerId={
-              auctionStarted ? auctionQueue[currentIndex]?.id ?? null : null
+              auctionStarted && !auctionEnded ? auctionQueue[currentIndex]?.id ?? null : null
             }
             activeSetNo={
-              auctionStarted && auctionQueue[currentIndex]
+              auctionStarted && !auctionEnded && auctionQueue[currentIndex]
                 ? auctionQueue[currentIndex].setNo
                 : null
             }
@@ -603,11 +663,45 @@ export function AuctionApp({
         )}
 
         {activeTab === "squad" && (
-          <SquadManagementView
-            runtimeMap={runtimeMap}
-            statsMap={dataset.playerStatistics}
-            initialTeamId={selectedTeamId}
-          />
+          <div className="space-y-4">
+            <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+              <button
+                type="button"
+                onClick={() => setSquadSubTab("all")}
+                className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${squadSubTab === "all"
+                    ? "bg-amber-400 text-slate-950"
+                    : "border border-white/15 bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+              >
+                All 10 Squads & Share
+              </button>
+              <button
+                type="button"
+                onClick={() => setSquadSubTab("xi")}
+                className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-wider ${squadSubTab === "xi"
+                    ? "bg-amber-400 text-slate-950"
+                    : "border border-white/15 bg-slate-900 text-slate-300 hover:text-white"
+                  }`}
+              >
+                Tactical Playing XI
+              </button>
+            </div>
+
+            {squadSubTab === "all" ? (
+              <LiveSquadsView
+                runtimeMap={runtimeMap}
+                auctionId={`solo-${sessionId}`}
+                initialTeamId={selectedTeamId}
+                ownerByTeam={{ [selectedTeamId]: "You (Solo)" }}
+              />
+            ) : (
+              <SquadManagementView
+                runtimeMap={runtimeMap}
+                statsMap={dataset.playerStatistics}
+                initialTeamId={selectedTeamId}
+              />
+            )}
+          </div>
         )}
 
         {activeTab === "sync" && (

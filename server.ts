@@ -224,6 +224,15 @@ app.prepare().then(() => {
       ack?.(manager.resumeAuction(auth.roomId, auth.userId));
     });
 
+    socket.on("room:end_auction", (ack?: (res: unknown) => void) => {
+      const auth = requireAuth();
+      if (!auth) {
+        ack?.({ ok: false, error: "Unauthorized." });
+        return;
+      }
+      ack?.(manager.endAuction(auth.roomId, auth.userId));
+    });
+
     socket.on("room:skip_poll_request", (ack?: (res: unknown) => void) => {
       const auth = requireAuth();
       if (!auth) {

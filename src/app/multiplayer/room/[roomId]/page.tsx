@@ -15,6 +15,10 @@ export default async function MultiplayerRoomPage({
     <MultiplayerRoomClient
       roomId={roomId}
       playerStatistics={dataset.playerStatistics}
+      finalAuctionList={dataset.finalAuctionList}
+      retainedPlayers={dataset.retainedPlayers}
+      releasedPlayers={dataset.releasedPlayers}
+      tradedPlayers={dataset.tradedPlayers}
     />
   );
 }

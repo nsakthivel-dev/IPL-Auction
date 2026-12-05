@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, WifiOff } from "lucide-react";
+import { AlertTriangle, Gavel, Layers, Users, WifiOff } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 import {
   clearRoomSession,
@@ -11,23 +11,45 @@ import {
   loadRoomSession,
 } from "@/lib/multiplayer/socket-client";
 import type { ClientSessionCredentials, PublicRoomSnapshot } from "@/lib/multiplayer/types";
-import type { PlayerStatistics } from "@/lib/types";
+import type {
+  AuctionPlayer,
+  PlayerStatistics,
+  ReleasedPlayer,
+  RetainedPlayer,
+  TradedPlayer,
+} from "@/lib/types";
+import { LiveSquadsView } from "../LiveSquadsView";
 import { PlayerAnalyticsModal, type InspectablePlayer } from "../PlayerAnalyticsModal";
+import { PlayerPoolView } from "../PlayerPoolView";
 import { MultiplayerLobby } from "./MultiplayerLobby";
 import { MultiplayerAuctionFloor } from "./MultiplayerAuctionFloor";
 import { MultiplayerResults } from "./MultiplayerResults";
 
+type RoomFloorTab = "floor" | "squads" | "sets";
+
 interface Props {
   roomId: string;
   playerStatistics: Record<string, PlayerStatistics>;
+  finalAuctionList: AuctionPlayer[];
+  retainedPlayers: RetainedPlayer[];
+  releasedPlayers: ReleasedPlayer[];
+  tradedPlayers: TradedPlayer[];
 }
 
-export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
+export function MultiplayerRoomClient({
+  roomId,
+  playerStatistics,
+  finalAuctionList,
+  retainedPlayers,
+  releasedPlayers,
+  tradedPlayers,
+}: Props) {
   const router = useRouter();
   const [creds, setCreds] = useState<ClientSessionCredentials | null>(null);
   const [snapshot, setSnapshot] = useState<PublicRoomSnapshot | null>(null);
   const [connected, setConnected] = useState(true);
   const [isStartingAuction, setIsStartingAuction] = useState(false);
+  const [activeTab, setActiveTab] = useState<RoomFloorTab>("floor");
   const [error, setError] = useState<string | null>(null);
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayer | null>(null);
 
@@ -149,10 +171,19 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
     snapshot.status === "PAUSED";
   const showTicker = isFloorPhase || snapshot.status === "COMPLETED";
 
+  const auctionPlayerById = new Map(finalAuctionList.map((p) => [p.id, p]));
+  const unsoldPoolPlayers = (snapshot.unsoldIds ?? [])
+    .map((id) => auctionPlayerById.get(id))
+    .filter((p): p is AuctionPlayer => Boolean(p));
+  const ownerByTeam: Record<string, string> = {};
+  for (const p of snapshot.participants) {
+    if (p.franchiseId) ownerByTeam[p.franchiseId] = p.displayName;
+  }
+
   return (
     <div
       className={`bg-broadcast-grid text-[#f5f2eb] ${
-        isFloorPhase
+        isFloorPhase && activeTab === "floor"
           ? "min-h-screen xl:flex xl:h-[100dvh] xl:flex-col xl:overflow-hidden"
           : "min-h-screen"
       }`}
@@ -175,7 +206,35 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             </div>
           </Link>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {isFloorPhase && (
+              <nav className="flex items-center border border-white/10 bg-[#0b0c10] p-0.5 text-xs">
+                {[
+                  { id: "floor" as const, label: "Auction Floor", icon: Gavel },
+                  { id: "squads" as const, label: "Squads", icon: Users },
+                  { id: "sets" as const, label: "Sets", icon: Layers },
+                ].map((t) => {
+                  const Icon = t.icon;
+                  const active = activeTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setActiveTab(t.id)}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 font-bold uppercase tracking-wider transition ${
+                        active
+                          ? "bg-[#e8a838] text-[#0b0c10]"
+                          : "text-slate-300 hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-3.5 w-3.5" />
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+
             {!connected && (
               <span className="inline-flex items-center gap-1.5 border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-bold text-rose-300">
                 <WifiOff className="h-3.5 w-3.5" />
@@ -276,7 +335,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
 
       <main
         className={`mx-auto w-full max-w-[1600px] px-4 sm:px-6 ${
-          isFloorPhase
+          isFloorPhase && activeTab === "floor"
             ? "py-3 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:py-2.5"
             : "py-4"
         }`}
@@ -312,9 +371,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
           />
         )}
 
-        {(snapshot.status === "STARTING" ||
-          snapshot.status === "LIVE" ||
-          snapshot.status === "PAUSED") && (
+        {isFloorPhase && activeTab === "floor" && (
           <MultiplayerAuctionFloor
             snapshot={snapshot}
             currentUserId={creds.userId}
@@ -325,9 +382,35 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             onSkipPlayer={() => emitAction("room:skip_player")}
             onPause={() => emitAction("room:pause")}
             onResume={() => emitAction("room:resume")}
+            onEndAuction={() => emitAction("room:end_auction")}
             onRequestSkipSet={() => emitAction("room:skip_poll_request")}
             onVoteSkipSet={(pollId, vote) => emitAction("room:skip_poll_vote", { pollId, vote })}
             onSendChat={(message) => emitAction("room:chat", { message })}
+            onInspectPlayer={setInspectedPlayer}
+          />
+        )}
+
+        {isFloorPhase && activeTab === "squads" && (
+          <LiveSquadsView
+            runtimeMap={snapshot.runtimeMap}
+            auctionId={snapshot.roomId}
+            initialTeamId={me?.franchiseId ?? null}
+            ownerByTeam={ownerByTeam}
+          />
+        )}
+
+        {isFloorPhase && activeTab === "sets" && (
+          <PlayerPoolView
+            auctionList={finalAuctionList}
+            retainedPlayers={retainedPlayers}
+            releasedPlayers={releasedPlayers}
+            tradedPlayers={tradedPlayers}
+            purchasedPlayers={snapshot.purchasedPlayers}
+            unsoldPool={unsoldPoolPlayers}
+            skippedIds={snapshot.skippedIds ?? []}
+            notAuctionedIds={snapshot.notAuctionedIds ?? []}
+            currentAuctionPlayerId={snapshot.currentPlayer?.id ?? null}
+            activeSetNo={snapshot.currentPlayer?.setNo ?? null}
             onInspectPlayer={setInspectedPlayer}
           />
         )}

@@ -74,6 +74,7 @@ export function buildFinalAuctionResults(
       totalPlayersSold: purchased.length,
       totalUnsold: st?.unsoldIds.length ?? 0,
       totalSkipped: st?.skippedIds?.length ?? 0,
+      totalNotAuctioned: st?.notAuctionedIds?.length ?? 0,
       totalSpendCr,
     },
     franchises,

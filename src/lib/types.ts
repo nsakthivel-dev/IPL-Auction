@@ -79,6 +79,23 @@ export interface PlayerCaps {
   ipl2026: number | null;
 }
 
+export interface FormatCareerStats {
+  matches: number | "N/A";
+  runs: number | "N/A";
+  battingStrikeRate: number | "N/A";
+  verificationStatus: string;
+}
+
+export interface PlayerCareerStats {
+  playerId: string;
+  no: number;
+  playerName: string;
+  ipl: FormatCareerStats;
+  t20i: FormatCareerStats;
+  sources: string[];
+  notes: string;
+}
+
 export interface AuctionPlayer {
   id: string;
   officialIplId: string | null;
@@ -104,6 +121,7 @@ export interface AuctionPlayer {
   reservePriceCr: number;
   status: "eligible" | "sold" | "unsold";
   photoPath: string;
+  careerStats?: PlayerCareerStats;
 }
 
 export interface PlayerStatistics {

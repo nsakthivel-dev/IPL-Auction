@@ -26,14 +26,17 @@ interface Props {
   tradedPlayers: TradedPlayer[];
   purchasedPlayers?: PurchasedPlayer[];
   unsoldPool?: AuctionPlayer[];
+  skippedIds?: string[];
+  notAuctionedIds?: string[];
+  isCompleted?: boolean;
   currentAuctionPlayerId?: string | null;
   activeSetNo?: number | null;
   onInspectPlayer: (p: InspectablePlayer) => void;
 }
 
 type PoolTab = "auction" | "retained" | "released" | "traded";
-type AuctionStatusFilter = "ALL" | "UPCOMING" | "LIVE" | "SOLD" | "UNSOLD";
-type LivePlayerStatus = "UPCOMING" | "LIVE" | "SOLD" | "UNSOLD";
+type AuctionStatusFilter = "ALL" | "UPCOMING" | "CURRENT" | "SOLD" | "UNSOLD" | "SKIPPED" | "NOT AUCTIONED";
+type LivePlayerStatus = "UPCOMING" | "CURRENT" | "SOLD" | "UNSOLD" | "SKIPPED" | "NOT AUCTIONED";
 
 interface OfficialSetGroup {
   setNo: number;
@@ -49,6 +52,9 @@ export function PlayerPoolView({
   tradedPlayers,
   purchasedPlayers = [],
   unsoldPool = [],
+  skippedIds = [],
+  notAuctionedIds = [],
+  isCompleted = false,
   currentAuctionPlayerId = null,
   activeSetNo = null,
   onInspectPlayer,
@@ -87,11 +93,15 @@ export function PlayerPoolView({
     () => new Set(unsoldPool.map((p) => p.id)),
     [unsoldPool]
   );
+  const skippedIdSet = useMemo(() => new Set(skippedIds), [skippedIds]);
+  const notAuctionedIdSet = useMemo(() => new Set(notAuctionedIds), [notAuctionedIds]);
 
   const getPlayerStatus = (p: AuctionPlayer): LivePlayerStatus => {
     if (soldById.has(p.id)) return "SOLD";
-    if (currentAuctionPlayerId === p.id) return "LIVE";
+    if (!isCompleted && currentAuctionPlayerId === p.id) return "CURRENT";
     if (unsoldIds.has(p.id)) return "UNSOLD";
+    if (skippedIdSet.has(p.id)) return "SKIPPED";
+    if (notAuctionedIdSet.has(p.id) || isCompleted) return "NOT AUCTIONED";
     return "UPCOMING";
   };
 
@@ -397,9 +407,11 @@ export function PlayerPoolView({
             >
               <option value="ALL">All Statuses</option>
               <option value="UPCOMING">Upcoming</option>
-              <option value="LIVE">Live</option>
+              <option value="CURRENT">Current</option>
               <option value="SOLD">Sold</option>
               <option value="UNSOLD">Unsold</option>
+              <option value="SKIPPED">Skipped</option>
+              <option value="NOT AUCTIONED">Not Auctioned</option>
             </select>
           )}
 
@@ -589,7 +601,7 @@ export function PlayerPoolView({
                               type="button"
                               onClick={() => onInspectPlayer({ kind: "auction", data: p })}
                               className={`grid w-full grid-cols-12 items-center gap-3 px-5 py-2.5 text-left transition hover:bg-white/[0.03] ${
-                                status === "LIVE" ? "bg-amber-400/[0.07]" : ""
+                                status === "CURRENT" ? "bg-amber-400/[0.07]" : ""
                               }`}
                             >
                               {/* Sr. # + Photo + Name */}
@@ -641,13 +653,21 @@ export function PlayerPoolView({
                                       {formatCr(soldInfo.soldPriceCr)}
                                     </span>
                                   </span>
-                                ) : status === "LIVE" ? (
+                                ) : status === "CURRENT" ? (
                                   <span className="inline-block bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-slate-950">
-                                    LIVE
+                                    CURRENT
                                   </span>
                                 ) : status === "UNSOLD" ? (
                                   <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-rose-400">
                                     UNSOLD
+                                  </span>
+                                ) : status === "SKIPPED" ? (
+                                  <span className="inline-block text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                                    SKIPPED
+                                  </span>
+                                ) : status === "NOT AUCTIONED" ? (
+                                  <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                    NOT AUCTIONED
                                   </span>
                                 ) : (
                                   <span className="inline-block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
