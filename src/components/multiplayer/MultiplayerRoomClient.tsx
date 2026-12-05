@@ -305,6 +305,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             onStartAuction={() => emitAction("room:start")}
             onBid={(requestId) => emitAction("room:bid", { requestId })}
             onWithdraw={() => emitAction("room:withdraw")}
+            onSkipPlayer={() => emitAction("room:skip_player")}
             onPause={() => emitAction("room:pause")}
             onResume={() => emitAction("room:resume")}
             onRequestSkipSet={() => emitAction("room:skip_poll_request")}

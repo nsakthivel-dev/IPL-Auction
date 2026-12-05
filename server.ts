@@ -268,6 +268,15 @@ app.prepare().then(() => {
       ack?.(manager.withdrawFromLot(auth.roomId, auth.userId));
     });
 
+    socket.on("room:skip_player", (ack?: (res: unknown) => void) => {
+      const auth = requireAuth();
+      if (!auth) {
+        ack?.({ ok: false, error: "Unauthorized." });
+        return;
+      }
+      ack?.(manager.skipCurrentPlayer(auth.roomId, auth.userId));
+    });
+
     socket.on(
       "room:chat",
       (payload: { message: string }, ack?: (res: unknown) => void) => {

@@ -32,6 +32,7 @@ interface Props {
   onStartAuction: () => void;
   onBid: (requestId: string) => void;
   onWithdraw: () => void;
+  onSkipPlayer: () => void;
   onPause: () => void;
   onResume: () => void;
   onRequestSkipSet: () => void;
@@ -78,6 +79,7 @@ export function MultiplayerAuctionFloor({
   onStartAuction,
   onBid,
   onWithdraw,
+  onSkipPlayer,
   onPause,
   onResume,
   onRequestSkipSet,
@@ -100,6 +102,12 @@ export function MultiplayerAuctionFloor({
   const isPaused = snapshot.status === "PAUSED";
   const currentPlayer = snapshot.currentPlayer;
   const lot = snapshot.lot;
+  const isAiOnlySet = Boolean(
+    snapshot.aiOnlySetNo && currentPlayer && snapshot.aiOnlySetNo === currentPlayer.setNo
+  );
+  const userSkippedCurrent = Boolean(
+    userTeamId && snapshot.userSkippedTeams?.includes(userTeamId) && !isAiOnlySet
+  );
 
   useEffect(() => {
     setImgSrc(currentPlayer?.photoPath || "/assets/players/placeholder.svg");
@@ -280,7 +288,7 @@ export function MultiplayerAuctionFloor({
                 </button>
               )}
 
-              {me && currentPlayer && (
+              {me && currentPlayer && !isAiOnlySet && (
                 <button
                   onClick={onRequestSkipSet}
                   disabled={poll?.status === "ACTIVE"}
@@ -310,6 +318,19 @@ export function MultiplayerAuctionFloor({
           )}
         </div>
       </div>
+
+      {/* AI-ONLY SKIPPED SET BANNER */}
+      {isAiOnlySet && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-amber-200">
+          <span className="inline-flex items-center gap-2">
+            <SkipForward className="h-4 w-4 text-amber-400" />
+            SET SKIPPED BY HUMAN TEAMS – AI AUCTIONS IN PROGRESS
+          </span>
+          <span className="text-[11px] font-semibold text-amber-300/90">
+            SET {snapshot.aiOnlySetNo} • {snapshot.aiOnlySetCode}
+          </span>
+        </div>
+      )}
 
       {/* SYNCHRONIZED SKIP-SET MAJORITY POLL BANNER */}
       {poll && (
@@ -655,6 +676,8 @@ export function MultiplayerAuctionFloor({
                         onClick={onWithdraw}
                         disabled={
                           isPaused ||
+                          isWaitingToStart ||
+                          isAiOnlySet ||
                           lot.resolved ||
                           lot.leaderTeamId === userTeamId ||
                           lot.withdrawnTeams.includes(userTeamId)
@@ -664,13 +687,37 @@ export function MultiplayerAuctionFloor({
                         <XCircle className="h-4 w-4 text-rose-400" />
                         WITHDRAW
                       </button>
+
+                      <button
+                        onClick={onSkipPlayer}
+                        disabled={
+                          isPaused ||
+                          isWaitingToStart ||
+                          isAiOnlySet ||
+                          lot.resolved ||
+                          lot.leaderTeamId === userTeamId ||
+                          lot.withdrawnTeams.includes(userTeamId)
+                        }
+                        className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                      >
+                        <SkipForward className="h-4 w-4 text-amber-400" />
+                        SKIP THIS PLAYER
+                      </button>
                     </div>
 
-                    {!lot.resolved && !userValidation.allowed && userValidation.reason && (
-                      <div className="flex items-center gap-1.5 text-xs text-amber-300">
-                        <AlertTriangle className="h-3.5 w-3.5" />
-                        <span>{userValidation.reason}</span>
+                    {userSkippedCurrent && !lot.resolved ? (
+                      <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
+                        USER SKIPPED · AI BIDDING
                       </div>
+                    ) : (
+                      !lot.resolved &&
+                      !userValidation.allowed &&
+                      userValidation.reason && (
+                        <div className="flex items-center gap-1.5 text-xs text-amber-300">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          <span>{userValidation.reason}</span>
+                        </div>
+                      )
                     )}
                   </div>
                 </div>
@@ -886,9 +933,8 @@ export function MultiplayerAuctionFloor({
                                 return (
                                   <div
                                     key={`${p.id}-bid-${b.sequence}`}
-                                    className={`flex items-center justify-between py-1 text-[11px] ${
-                                      isWinning ? "text-emerald-200" : "text-slate-300"
-                                    }`}
+                                    className={`flex items-center justify-between py-1 text-[11px] ${isWinning ? "text-emerald-200" : "text-slate-300"
+                                      }`}
                                   >
                                     <div className="flex items-center gap-2">
                                       <span className="w-6 font-mono text-[10px] tabular-nums text-slate-500">

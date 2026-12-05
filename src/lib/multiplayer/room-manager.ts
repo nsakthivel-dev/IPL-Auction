@@ -1012,45 +1012,106 @@ export class MultiplayerRoomManager {
     const st = room.auctionState;
     if (!st) return;
 
-    const existingSkipped = new Set(st.skippedIds ?? []);
-    const newlySkipped: string[] = [];
-    let nextSetIdx = -1;
+    st.aiOnlySetNo = targetSetNo;
+    st.aiOnlySetCode = targetSetCode;
+    st.aiOnlySetName = targetSetName;
 
-    for (let i = st.currentIndex; i < st.queueIds.length; i++) {
-      const pid = st.queueIds[i];
-      const p = this.playerById.get(pid);
-      if (p && p.setNo === targetSetNo) {
-        if (!existingSkipped.has(pid)) {
-          existingSkipped.add(pid);
-          newlySkipped.push(pid);
-        }
-      } else if (nextSetIdx === -1) {
-        nextSetIdx = i;
-        break;
+    const humanFranchiseIds = room.participants
+      .map((p) => p.franchiseId)
+      .filter((fid): fid is string => Boolean(fid));
+
+    const newReasons = { ...st.lot.withdrawnReasons };
+    const newWithdrawn = new Set(st.lot.withdrawnTeams);
+    for (const fid of humanFranchiseIds) {
+      if (st.lot.leaderTeamId !== fid) {
+        newWithdrawn.add(fid);
+        if (!newReasons[fid]) newReasons[fid] = "Withdrew";
       }
     }
 
-    st.skippedIds = Array.from(existingSkipped);
-    st.feed = [
-      {
-        id: crypto.randomUUID(),
-        type: "INTRO",
-        message: `SET SKIPPED BY MAJORITY VOTE — SET ${targetSetNo} (${targetSetCode} • ${targetSetName}), ${newlySkipped.length} player(s) skipped.`,
-        timestamp: Date.now(),
-      },
-      ...st.feed.slice(0, 79),
-    ];
+    st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), ...humanFranchiseIds]));
+
+    if (st.lot.phase === "PLAYER_INTRODUCTION" || st.lot.phase === "COUNTDOWN") {
+      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
+      st.countdownMs = dur;
+      st.phaseDurationMs = dur;
+      st.lot = {
+        ...st.lot,
+        phase: "OPEN_FOR_BIDDING",
+        withdrawnTeams: Array.from(newWithdrawn),
+        withdrawnReasons: newReasons,
+      };
+    } else {
+      st.lot = {
+        ...st.lot,
+        withdrawnTeams: Array.from(newWithdrawn),
+        withdrawnReasons: newReasons,
+      };
+    }
+
+    this.aiCheckCountdown.set(room.roomId, 150);
     this.pushSystemChat(
       room,
-      `SET SKIPPED BY MAJORITY VOTE: SET ${targetSetNo} (${targetSetCode} • ${targetSetName}) skipped (${newlySkipped.length} players).`
+      `SET SKIPPED BY HUMAN TEAMS – AI AUCTIONS IN PROGRESS (SET ${targetSetNo} • ${targetSetCode} • ${targetSetName}).`
     );
+    this.persist(room);
+    this.emitRoomUpdate(room);
+  }
 
-    if (nextSetIdx !== -1) {
-      st.currentIndex = nextSetIdx - 1;
-    } else {
-      st.currentIndex = st.queueIds.length - 1;
+  skipCurrentPlayer(
+    roomId: string,
+    userId: string
+  ): { ok: true } | { ok: false; error: string } {
+    const room = this.rooms.get(roomId);
+    if (!room || !room.auctionState) {
+      return { ok: false, error: "Auction room not active." };
     }
-    this.advanceToNextLot(room);
+    if (room.status !== "LIVE") {
+      return { ok: false, error: "Auction is paused." };
+    }
+
+    const participant = room.participants.find((p) => p.userId === userId);
+    if (!participant || !participant.franchiseId) {
+      return { ok: false, error: "No franchise assigned." };
+    }
+
+    const teamId = participant.franchiseId;
+    const st = room.auctionState;
+    if (!st.lot.player || st.lot.resolved) {
+      return { ok: false, error: "Lot is already closed." };
+    }
+    if (st.lot.leaderTeamId === teamId) {
+      return { ok: false, error: "Cannot skip while holding the highest bid." };
+    }
+
+    if (!st.lot.withdrawnTeams.includes(teamId)) {
+      const nextWithdrawn = [...st.lot.withdrawnTeams, teamId];
+      const nextReasons = { ...st.lot.withdrawnReasons, [teamId]: "Skipped" };
+
+      if (st.lot.phase === "PLAYER_INTRODUCTION" || st.lot.phase === "COUNTDOWN") {
+        const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
+        st.countdownMs = dur;
+        st.phaseDurationMs = dur;
+        st.lot = {
+          ...st.lot,
+          phase: "OPEN_FOR_BIDDING",
+          withdrawnTeams: nextWithdrawn,
+          withdrawnReasons: nextReasons,
+        };
+      } else {
+        st.lot = {
+          ...st.lot,
+          withdrawnTeams: nextWithdrawn,
+          withdrawnReasons: nextReasons,
+        };
+      }
+    }
+
+    st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), teamId]));
+    this.aiCheckCountdown.set(room.roomId, 150);
+    this.persist(room);
+    this.emitRoomUpdate(room);
+    return { ok: true };
   }
 
   placeBid(
@@ -1093,6 +1154,9 @@ export class MultiplayerRoomManager {
 
     const teamId = participant.franchiseId;
     const st = room.auctionState;
+    if (st.aiOnlySetNo && st.lot.player?.setNo === st.aiOnlySetNo) {
+      return { ok: false, error: "Set skipped by human teams — AI auctions in progress." };
+    }
     const lot = st.lot;
     if (!lot.player || lot.resolved) {
       return { ok: false, error: "Current lot is already resolved." };
@@ -1194,6 +1258,9 @@ export class MultiplayerRoomManager {
 
     const teamId = participant.franchiseId;
     const st = room.auctionState;
+    if (st.aiOnlySetNo && st.lot.player?.setNo === st.aiOnlySetNo) {
+      return { ok: false, error: "Set skipped by human teams — AI auctions in progress." };
+    }
     if (!st.lot.player || st.lot.resolved) {
       return { ok: false, error: "Lot is already closed." };
     }
@@ -1639,6 +1706,37 @@ export class MultiplayerRoomManager {
       st.currentIndex = nextIdx;
       const nextPlayer = this.playerById.get(st.queueIds[nextIdx]) ?? null;
       const initLot = createInitialLotState(nextPlayer);
+
+      const inAiOnlySet =
+        st.aiOnlySetNo !== null &&
+        st.aiOnlySetNo !== undefined &&
+        nextPlayer?.setNo === st.aiOnlySetNo;
+
+      if (st.aiOnlySetNo !== null && st.aiOnlySetNo !== undefined && !inAiOnlySet) {
+        const finishedSetNo = st.aiOnlySetNo;
+        const finishedSetCode = st.aiOnlySetCode ?? "";
+        st.aiOnlySetNo = null;
+        st.aiOnlySetCode = null;
+        st.aiOnlySetName = null;
+        this.pushSystemChat(
+          room,
+          `AI auctions for SET ${finishedSetNo} (${finishedSetCode}) completed. Normal auction resumed.`
+        );
+      }
+
+      if (inAiOnlySet) {
+        const humanFranchiseIds = room.participants
+          .map((p) => p.franchiseId)
+          .filter((fid): fid is string => Boolean(fid));
+        initLot.withdrawnTeams = [...humanFranchiseIds];
+        initLot.withdrawnReasons = Object.fromEntries(
+          humanFranchiseIds.map((fid) => [fid, "Withdrew"])
+        );
+        st.userSkippedTeams = [...humanFranchiseIds];
+      } else {
+        st.userSkippedTeams = [];
+      }
+
       const dur = getPhaseDurationMs(initLot.phase);
       st.lot = initLot;
       st.currentLotBids = [];
@@ -1669,6 +1767,10 @@ export class MultiplayerRoomManager {
         .filter((p): p is AuctionPlayer => Boolean(p));
       const accelQueue = buildSetOrderedQueue(unsoldPlayers);
       st.round = "accelerated";
+      st.aiOnlySetNo = null;
+      st.aiOnlySetCode = null;
+      st.aiOnlySetName = null;
+      st.userSkippedTeams = [];
       st.queueIds = accelQueue.map((p) => p.id);
       st.unsoldIds = [];
       st.currentIndex = 0;
@@ -1786,6 +1888,10 @@ export class MultiplayerRoomManager {
       remainingSetPlayers,
       unsoldCount: st?.unsoldIds.length ?? 0,
       skippedCount: st?.skippedIds?.length ?? 0,
+      aiOnlySetNo: st?.aiOnlySetNo ?? null,
+      aiOnlySetCode: st?.aiOnlySetCode ?? null,
+      aiOnlySetName: st?.aiOnlySetName ?? null,
+      userSkippedTeams: st?.userSkippedTeams ?? [],
       skipPoll: this.activePolls.get(room.roomId) ?? null,
       feed: st?.feed ?? [],
       canStart: readiness.canStart,

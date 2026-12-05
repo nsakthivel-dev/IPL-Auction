@@ -94,6 +94,10 @@ export interface MultiplayerAuctionState {
   purchased: PurchasedPlayer[];
   unsoldIds: string[];
   skippedIds?: string[];
+  aiOnlySetNo?: number | null;
+  aiOnlySetCode?: string | null;
+  aiOnlySetName?: string | null;
+  userSkippedTeams?: string[];
   currentLotBids?: SoldPlayerBidEntry[];
   soldBidHistories?: Record<string, SoldPlayerBidEntry[]>;
   lot: LotMachineState;
@@ -127,6 +131,10 @@ export interface PublicRoomSnapshot {
   remainingSetPlayers: RemainingSetPlayer[];
   unsoldCount: number;
   skippedCount: number;
+  aiOnlySetNo: number | null;
+  aiOnlySetCode: string | null;
+  aiOnlySetName: string | null;
+  userSkippedTeams: string[];
   skipPoll: SkipSetPoll | null;
   feed: AuctionFeedItem[];
   canStart: boolean;

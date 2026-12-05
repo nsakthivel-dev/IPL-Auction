@@ -658,6 +658,34 @@ export function AuctionFloor({
     }));
   };
 
+  const handleSkipPlayer = () => {
+    if (
+      !auctionStarted ||
+      isPaused ||
+      !currentPlayer ||
+      lot.resolved ||
+      lot.leaderTeamId === userTeamId ||
+      lot.withdrawnTeams.includes(userTeamId)
+    ) {
+      return;
+    }
+    if (lot.phase === "PLAYER_INTRODUCTION" || lot.phase === "COUNTDOWN") {
+      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
+      setCountdownMs(dur);
+      setPhaseDurationMs(dur);
+    }
+    setAiNextCheckMs(100);
+    setLot((prev) => ({
+      ...prev,
+      phase:
+        prev.phase === "PLAYER_INTRODUCTION" || prev.phase === "COUNTDOWN"
+          ? "OPEN_FOR_BIDDING"
+          : prev.phase,
+      withdrawnTeams: [...prev.withdrawnTeams, userTeamId],
+      withdrawnReasons: { ...prev.withdrawnReasons, [userTeamId]: "Skipped" },
+    }));
+  };
+
   const canHammerLot =
     auctionStarted &&
     !isPaused &&
@@ -1368,6 +1396,19 @@ export function AuctionFloor({
                             </button>
 
                             <button
+                              onClick={handleSkipPlayer}
+                              disabled={
+                                isPaused ||
+                                lot.leaderTeamId === userTeamId ||
+                                lot.withdrawnTeams.includes(userTeamId)
+                              }
+                              className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                            >
+                              <SkipForward className="h-4 w-4 text-amber-400" />
+                              SKIP THIS PLAYER
+                            </button>
+
+                            <button
                               onClick={handleHammerLot}
                               disabled={!canHammerLot}
                               className="inline-flex items-center gap-1.5 border border-emerald-500/40 bg-emerald-500/15 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-40"
@@ -1391,11 +1432,19 @@ export function AuctionFloor({
                         )}
                       </div>
 
-                      {!lot.resolved && !userValidation.allowed && userValidation.reason && (
-                        <div className="flex items-center gap-1.5 text-xs text-amber-300">
-                          <AlertTriangle className="h-3.5 w-3.5" />
-                          <span>{userValidation.reason}</span>
+                      {!lot.resolved && lot.withdrawnReasons[userTeamId] === "Skipped" ? (
+                        <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
+                          USER SKIPPED · AI BIDDING
                         </div>
+                      ) : (
+                        !lot.resolved &&
+                        !userValidation.allowed &&
+                        userValidation.reason && (
+                          <div className="flex items-center gap-1.5 text-xs text-amber-300">
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            <span>{userValidation.reason}</span>
+                          </div>
+                        )
                       )}
                     </div>
                   </div>

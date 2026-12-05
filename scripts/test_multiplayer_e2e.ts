@@ -139,6 +139,11 @@ async function runTests() {
       ack?.(manager.withdrawFromLot(boundRoomId, boundUserId));
     });
 
+    socket.on("room:skip_player", (ack) => {
+      if (!boundRoomId || !boundUserId) return ack?.({ ok: false });
+      ack?.(manager.skipCurrentPlayer(boundRoomId, boundUserId));
+    });
+
     socket.on("disconnect", () => {
       if (boundRoomId && boundUserId) {
         manager.markConnected(boundRoomId, boundUserId, false);
@@ -442,7 +447,17 @@ async function runTests() {
     assert.equal(afterExpireSnap.skipPoll!.status, "EXPIRED", "24b. Unresolved poll expires cleanly");
     assert.equal(afterExpireSnap.currentPlayer!.setNo, activeSetNo, "24c. Expired poll does not skip set");
 
-    // 25. Majority Skip Set Approval (with disconnect/reconnect) advances to next set & never marks skipped as Sold/Unsold
+    // 25. Skip This Player (client[6] opts out without triggering Skip This Set)
+    const skipPlayerRes = await emitAck<{ ok: boolean }>(clients[6], "room:skip_player");
+    assert.equal(skipPlayerRes.ok, true, "25a0. Human can skip current player");
+    const afterSkipPlayerSnap = manager.getRoomByCodeOrId(roomId)!;
+    assert.equal(afterSkipPlayerSnap.aiOnlySetNo, null, "25a1. Skip This Player never triggers Skip This Set");
+    const bidAfterSkipPlayer = await emitAck<{ ok: boolean }>(clients[6], "room:bid", {
+      requestId: "req-after-skip-player",
+    });
+    assert.equal(bidAfterSkipPlayer.ok, false, "25a2. Skipped player cannot bid again on same player");
+
+    // 25b. Majority Skip Set Approval (with disconnect/reconnect) starts AI-only processing for remaining set players
     const soldBeforeSkip = afterExpireSnap.purchasedPlayers.length;
     const unsoldBeforeSkip = afterExpireSnap.unsoldCount;
     const skipPoll2 = await emitAck<{ ok: boolean; poll?: { pollId: string } }>(
@@ -492,14 +507,22 @@ async function runTests() {
       "SET SKIPPED BY MAJORITY VOTE",
       "25c. Exact skip confirmation message set"
     );
-    assert.notEqual(
+    assert.equal(
+      afterSkipSnap.aiOnlySetNo,
+      activeSetNo,
+      "25d. Approved Skip Set activates AI-only processing for current set"
+    );
+    assert.equal(
       afterSkipSnap.currentPlayer!.setNo,
       activeSetNo,
-      "25d. Auction advanced to next official set"
+      "25e. Current set remains active for individual AI-only player auctions"
     );
-    assert.ok((afterSkipSnap.skippedCount ?? 0) > 0, "25e. Remaining set players recorded as skipped");
-    assert.equal(afterSkipSnap.purchasedPlayers.length, soldBeforeSkip, "25f. Skipped players not marked Sold");
-    assert.equal(afterSkipSnap.unsoldCount, unsoldBeforeSkip, "25g. Skipped players not marked Unsold");
+    assert.equal(afterSkipSnap.purchasedPlayers.length, soldBeforeSkip, "25f. Remaining players not marked Sold immediately");
+    assert.equal(afterSkipSnap.unsoldCount, unsoldBeforeSkip, "25g. Remaining players not marked Unsold immediately");
+    const humanBidInAiSet = await emitAck<{ ok: boolean }>(clients[3], "room:bid", {
+      requestId: "req-human-in-ai-set",
+    });
+    assert.equal(humanBidInAiSet.ok, false, "25h. Human bids blocked during AI-only skipped set");
 
     // 26. Final 10-franchise audit
     const audit = auditAllFranchises(afterSkipSnap.runtimeMap);
