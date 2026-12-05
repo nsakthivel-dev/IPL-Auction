@@ -11,7 +11,7 @@ export function SectionFrame({
 }) {
   return (
     <section
-      className={`border border-[var(--ipl-border-subtle)] bg-[var(--ipl-bg-surface)] ${className}`}
+      className={`border border-white/[0.09] bg-[#12141a] ${className}`}
       style={accentColor ? { borderTopColor: accentColor, borderTopWidth: "2px" } : undefined}
     >
       {children}
@@ -29,13 +29,13 @@ export function SectionHeader({
   rightSlot?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-[var(--ipl-border-subtle)] bg-[#060a14]/80 px-4 py-2.5">
+    <div className="flex items-center justify-between gap-3 border-b border-white/[0.09] bg-[#0b0c10]/90 px-3.5 py-2">
       <div className="flex min-w-0 items-center gap-2.5">
-        <h3 className="truncate text-[11px] font-extrabold uppercase tracking-[0.14em] text-[var(--ipl-text-primary)]">
+        <h3 className="font-display truncate text-xs font-bold uppercase tracking-[0.14em] text-[#f5f2eb]">
           {title}
         </h3>
         {meta && (
-          <span className="text-[11px] font-semibold text-[var(--ipl-text-muted)]">
+          <span className="font-mono text-[11px] font-medium text-neutral-400">
             {meta}
           </span>
         )}
@@ -48,18 +48,18 @@ export function SectionHeader({
 export function MetricTile({
   label,
   value,
-  valueClassName = "text-white",
+  valueClassName = "text-[#f5f2eb]",
 }: {
   label: string;
   value: React.ReactNode;
   valueClassName?: string;
 }) {
   return (
-    <div className="border border-white/[0.07] bg-[#060a14] px-3 py-2">
-      <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--ipl-text-muted)]">
+    <div className="border border-white/[0.08] bg-[#0b0c10] px-3 py-2">
+      <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-400">
         {label}
       </div>
-      <div className={`mt-0.5 text-base font-black tabular-nums ${valueClassName}`}>
+      <div className={`font-mono mt-0.5 text-base font-bold tabular-nums ${valueClassName}`}>
         {value}
       </div>
     </div>

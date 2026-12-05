@@ -395,21 +395,21 @@ export function AuctionApp({
   }
 
   return (
-    <div className="min-h-screen bg-[#060a14] text-slate-100">
+    <div className="bg-broadcast-grid min-h-screen text-[#f5f2eb]">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-800/80 bg-[#070c18]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <header className="sticky top-0 z-40 border-b border-white/[0.1] bg-[#0b0c10]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
             <img
               src="/assets/logo.png"
               alt="TATA IPL 2027"
-              className="h-10 w-10 object-contain"
+              className="h-9 w-9 object-contain"
             />
-            <div>
-              <div className="text-sm font-extrabold tracking-tight text-white">
-                TATA IPL 2027 AUCTION
+            <div className="border-l border-white/15 pl-3">
+              <div className="font-display text-sm font-extrabold uppercase tracking-[0.16em] text-[#e8a838]">
+                TATA IPL 2027 // SOLO WAR ROOM
               </div>
-              <div className="text-[11px] text-slate-400">
+              <div className="font-mono text-[11px] text-neutral-400">
                 {dataset.auctionRegister.venue} • {dataset.auctionRegister.auctionDate} • ₹
                 {dataset.auctionRegister.totalPursePerTeamCr} Cr Cap
               </div>

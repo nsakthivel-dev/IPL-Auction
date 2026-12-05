@@ -43,8 +43,8 @@ export function FranchiseSquadCard({
 
   return (
     <article
-      className={`relative overflow-hidden border bg-[#090f1d] ${
-        isHighlighted ? "border-amber-400/70" : "border-white/[0.1]"
+      className={`relative overflow-hidden border bg-[#12141a] ${
+        isHighlighted ? "border-[#e8a838]/70" : "border-white/[0.1]"
       }`}
       style={{
         boxShadow: isHighlighted ? `0 0 0 1px ${primary}40` : undefined,

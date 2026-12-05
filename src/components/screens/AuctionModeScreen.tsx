@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ArrowRight, Bot, RotateCcw, Users } from "lucide-react";
+import { ArrowLeft, ArrowRight, RotateCcw } from "lucide-react";
 import { getLatestResumableSoloSession, type SoloAuctionSession } from "@/lib/solo-session";
 import { MULTIPLAYER_MODE_BACKGROUND, SOLO_MODE_BACKGROUND } from "@/lib/stadiums";
 
@@ -16,7 +16,6 @@ export function AuctionModeScreen() {
   const [selectedMode, setSelectedMode] = useState<AuctionMode>("solo");
   const [resumableSolo, setResumableSolo] = useState<SoloAuctionSession | null>(null);
 
-  // Preload both backgrounds and restore last selected mode
   useEffect(() => {
     const soloImg = new Image();
     soloImg.src = SOLO_MODE_BACKGROUND;
@@ -50,69 +49,65 @@ export function AuctionModeScreen() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[#060a14] text-slate-100">
-      {/* Crossfading Full-Screen Mode Backgrounds */}
+    <div className="relative flex min-h-screen flex-col bg-[#0b0c10] text-[#f5f2eb]">
+      {/* Crossfading Stadium Mode Backgrounds */}
       <div className="pointer-events-none fixed inset-0 z-0">
         <img
           src={SOLO_MODE_BACKGROUND}
           alt="Solo Auction War Room"
-          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 ease-in-out ${
-            selectedMode === "solo" ? "opacity-100" : "opacity-0"
+          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 ${
+            selectedMode === "solo" ? "opacity-45" : "opacity-0"
           }`}
         />
         <img
           src={MULTIPLAYER_MODE_BACKGROUND}
           alt="Multiplayer Auction Arena"
-          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 ease-in-out ${
-            selectedMode === "multiplayer" ? "opacity-100" : "opacity-0"
+          className={`absolute inset-0 h-full w-full object-cover object-center transition-opacity duration-500 ${
+            selectedMode === "multiplayer" ? "opacity-45" : "opacity-0"
           }`}
         />
-        {/* Consistent dark editorial overlays for crisp text readability */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#060a14]/80 via-[#060a14]/65 to-[#060a14]/92" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#060a14]/80 via-[#060a14]/45 to-[#060a14]/75" />
+        <div className="bg-broadcast-grid absolute inset-0 opacity-70" />
+        <div className="absolute inset-0 bg-gradient-to-b from-[#0b0c10]/80 via-[#0b0c10]/70 to-[#0b0c10]" />
       </div>
 
-      <header className="relative z-10 border-b border-white/[0.08] bg-[#070c18]/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1200px] items-center justify-between px-6 py-4">
+      <header className="relative z-10 border-b border-white/[0.1] bg-[#0b0c10]/90 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1320px] items-center justify-between px-6 py-4">
           <Link href="/" className="flex items-center gap-3">
-            <img
-              src="/assets/logo.png"
-              alt="TATA IPL 2027"
-              className="h-10 w-10 object-contain"
-            />
-            <div>
-              <div className="text-xs font-extrabold uppercase tracking-[0.2em] text-amber-400">
+            <img src="/assets/logo.png" alt="TATA IPL 2027" className="h-9 w-9 object-contain" />
+            <div className="border-l border-white/15 pl-3">
+              <div className="font-display text-xs font-extrabold uppercase tracking-[0.2em] text-[#e8a838]">
                 TATA IPL 2027
               </div>
-              <div className="text-[11px] text-slate-400">Select Auction Mode</div>
+              <div className="text-[11px] text-neutral-400">Select Auction Format</div>
             </div>
           </Link>
 
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white"
+            className="inline-flex items-center gap-1.5 border border-white/15 bg-[#12141a] px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-neutral-300 hover:border-white/30 hover:text-white"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            Back
+            Cover
           </Link>
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-[1200px] px-6 py-14 sm:py-20">
-        <div className="max-w-2xl">
-          <p className="text-xs font-extrabold uppercase tracking-[0.22em] text-amber-400">
-            AUCTION FORMAT
-          </p>
-          <h1 className="mt-2 text-3xl font-black tracking-tight text-white sm:text-5xl">
-            CHOOSE YOUR AUCTION ROOM
+      <main className="relative z-10 mx-auto flex w-full max-w-[1320px] flex-1 flex-col justify-center px-6 py-12">
+        <div className="border-l-2 border-[#e8a838] pl-4">
+          <div className="font-mono text-[11px] font-bold uppercase tracking-[0.22em] text-[#e8a838]">
+            MODE SELECTION
+          </div>
+          <h1 className="font-display mt-1 text-4xl font-extrabold uppercase tracking-tight text-[#f5f2eb] sm:text-5xl">
+            CHOOSE YOUR AUCTION DESK
           </h1>
-          <p className="mt-3 text-sm leading-relaxed text-slate-300">
-            Both modes run on the official TATA IPL 2027 player registration list (282 players across 39 sets) with full purse, 25-player squad, and 8-overseas limits.
+          <p className="mt-2 max-w-2xl text-sm text-neutral-300">
+            Official 282-player registration across 39 sets with ₹130 Cr salary cap, 25-player squad limit, and 8-overseas cap.
           </p>
         </div>
 
-        <div className="mt-10 grid gap-6 md:grid-cols-2">
-          {/* SOLO AUCTION */}
+        {/* Architectural 2-Column Split Ledger */}
+        <div className="mt-8 grid border border-white/[0.12] bg-[#12141a]/95 md:grid-cols-2 md:divide-x md:divide-white/[0.1]">
+          {/* 01 SOLO AUCTION */}
           <div
             onMouseEnter={() => handleModeFocus("solo")}
             onFocus={() => handleModeFocus("solo")}
@@ -125,36 +120,42 @@ export function AuctionModeScreen() {
                 handleEnterMode("solo");
               }
             }}
-            className={`group flex cursor-pointer flex-col justify-between border p-8 text-left backdrop-blur-md transition duration-300 ${
+            className={`group flex cursor-pointer flex-col justify-between p-8 text-left transition ${
               selectedMode === "solo"
-                ? "border-amber-400 bg-[#090f1d]/85 shadow-2xl shadow-amber-500/10"
-                : "border-white/[0.12] bg-[#090f1d]/70 hover:border-amber-400/60"
+                ? "bg-[#171a22] ring-1 ring-inset ring-[#e8a838]/70"
+                : "hover:bg-[#161920]"
             }`}
           >
             <div>
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.16em] text-sky-400">
-                  <Bot className="h-4 w-4" />
-                  1 Human • 9 AI Franchises
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <span className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-[#e8a838]">
+                  01 // SINGLE PLAYER
                 </span>
-                <span className="border border-white/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
-                  Single Player
+                <span className="border border-white/15 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-neutral-300">
+                  1 HUMAN + 9 AI
                 </span>
               </div>
 
-              <h2 className="mt-5 text-2xl font-black tracking-tight text-white">
-                SOLO AUCTION
+              <h2 className="font-display mt-5 text-3xl font-extrabold uppercase tracking-tight text-[#f5f2eb]">
+                SOLO AUCTION WAR ROOM
               </h2>
-              <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-                Take control of one IPL franchise and compete against nine AI-controlled franchises with distinct bidding strategies and squad needs.
+              <p className="mt-2.5 text-sm leading-relaxed text-neutral-300">
+                Take full control of one IPL franchise against nine distinct AI auction desks with dynamic squad balancing and realistic rivalries.
               </p>
+
+              <div className="mt-5 grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-4 font-mono text-[11px] text-neutral-400">
+                <div>• Fresh Session Isolation</div>
+                <div>• 9 Distinct AI Profiles</div>
+                <div>• Instant Background Skip</div>
+                <div>• Save &amp; Resume Support</div>
+              </div>
             </div>
 
-            <div className="mt-8 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-amber-400">
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-5">
+              <span className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.16em] text-[#0b0c10] transition group-hover:bg-[#f2ba54]">
                 <span>New Solo Auction</span>
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
-              </div>
+              </span>
 
               {resumableSolo && (
                 <Link
@@ -162,49 +163,57 @@ export function AuctionModeScreen() {
                     resumableSolo.teamId
                   )}&session=${encodeURIComponent(resumableSolo.sessionId)}&mode=resume`}
                   onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1.5 border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-emerald-300 transition hover:bg-emerald-500/25"
+                  className="inline-flex items-center gap-1.5 border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Resume ({resumableSolo.teamId} • Lot {Math.min(resumableSolo.currentIndex + 1, resumableSolo.queueIds.length)})
+                  Resume {resumableSolo.teamId} (Lot {Math.min(resumableSolo.currentIndex + 1, resumableSolo.queueIds.length)})
                 </Link>
               )}
             </div>
           </div>
 
-          {/* MULTIPLAYER AUCTION */}
+          {/* 02 MULTIPLAYER AUCTION */}
           <button
             type="button"
             onMouseEnter={() => handleModeFocus("multiplayer")}
             onFocus={() => handleModeFocus("multiplayer")}
             onClick={() => handleEnterMode("multiplayer")}
-            className={`group flex flex-col justify-between border p-8 text-left backdrop-blur-md transition duration-300 ${
+            className={`group flex flex-col justify-between border-t border-white/[0.1] p-8 text-left transition md:border-t-0 ${
               selectedMode === "multiplayer"
-                ? "border-amber-400 bg-[#090f1d]/85 shadow-2xl shadow-amber-500/10"
-                : "border-white/[0.12] bg-[#090f1d]/70 hover:border-amber-400/60"
+                ? "bg-[#171a22] ring-1 ring-inset ring-[#e8a838]/70"
+                : "hover:bg-[#161920]"
             }`}
           >
             <div>
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.16em] text-amber-400">
-                  <Users className="h-4 w-4" />
-                  Up to 8 Humans + AI Bots
+              <div className="flex items-center justify-between border-b border-white/[0.08] pb-3">
+                <span className="font-mono text-xs font-bold uppercase tracking-[0.18em] text-cyan-400">
+                  02 // LIVE ROOM
                 </span>
-                <span className="bg-amber-400/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                  Live Room
+                <span className="border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-cyan-300">
+                  UP TO 8 HUMANS
                 </span>
               </div>
 
-              <h2 className="mt-5 text-2xl font-black tracking-tight text-white">
-                MULTIPLAYER AUCTION
+              <h2 className="font-display mt-5 text-3xl font-extrabold uppercase tracking-tight text-[#f5f2eb]">
+                MULTIPLAYER AUCTION ROOM
               </h2>
-              <p className="mt-2.5 text-sm leading-relaxed text-slate-300">
-                Create a private auction room, invite friends via room code or link, claim your franchises, fill remaining teams with AI bots, and bid live together.
+              <p className="mt-2.5 text-sm leading-relaxed text-neutral-300">
+                Host a private room with an invite code, claim franchises with friends, fill remaining slots with AI bots, and compete in real time.
               </p>
+
+              <div className="mt-5 grid grid-cols-2 gap-2 border-t border-white/[0.07] pt-4 font-mono text-[11px] text-neutral-400">
+                <div>• Server-Authoritative Timer</div>
+                <div>• Majority-Vote Skip Set</div>
+                <div>• Public Shareable Posters</div>
+                <div>• Auto-Reconnect Recovery</div>
+              </div>
             </div>
 
-            <div className="mt-8 flex items-center gap-2 text-xs font-black uppercase tracking-[0.16em] text-amber-400">
-              <span>Create or Join Room</span>
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+            <div className="mt-8 flex items-center justify-between border-t border-white/[0.08] pt-5">
+              <span className="inline-flex items-center gap-2 border border-cyan-400/60 bg-cyan-500/15 px-5 py-2.5 text-xs font-extrabold uppercase tracking-[0.16em] text-cyan-200 transition group-hover:bg-cyan-500/25">
+                <span>Create or Join Room</span>
+                <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              </span>
             </div>
           </button>
         </div>

@@ -70,40 +70,40 @@ export function MultiplayerResults({ snapshot, currentUserId }: Props) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border border-amber-400/30 bg-[#090f1d] p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4 border border-[#e8a838]/35 bg-[#12141a] p-6">
         <div>
-          <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.2em] text-amber-400">
+          <div className="font-mono flex items-center gap-2 text-xs font-bold uppercase tracking-[0.2em] text-[#e8a838]">
             <Trophy className="h-4 w-4" />
             <span>TATA IPL 2027 • Final Auction Results</span>
           </div>
-          <h1 className="mt-1.5 text-3xl font-black tracking-tight text-white">
+          <h1 className="font-display mt-1.5 text-3xl font-extrabold uppercase tracking-tight text-[#f5f2eb] sm:text-4xl">
             ROOM {snapshot.roomCode} COMPLETE
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="font-mono mt-1 text-xs text-neutral-400">
             {snapshot.purchasedPlayers.length} players sold • {snapshot.unsoldCount} unsold
-            {(snapshot.skippedCount ?? 0) > 0 ? ` • ${snapshot.skippedCount} skipped` : ""} • Total auction spend{" "}
-            <strong className="text-amber-400">{formatCr(totalSpend)}</strong>
+            {(snapshot.skippedCount ?? 0) > 0 ? ` • ${snapshot.skippedCount} skipped` : ""} • Total spend{" "}
+            <strong className="text-[#e8a838]">{formatCr(totalSpend)}</strong>
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <Link
             href={`/results/${snapshot.roomId}`}
-            className="inline-flex items-center gap-1.5 border border-amber-400/50 bg-amber-400/15 px-4 py-2.5 text-xs font-black uppercase tracking-wider text-amber-300 hover:bg-amber-400/25"
+            className="inline-flex items-center gap-1.5 border border-[#e8a838]/50 bg-[#e8a838]/15 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8a838] hover:bg-[#e8a838]/25"
           >
             <span>Public Results Page</span>
             <ArrowUpRight className="h-4 w-4" />
           </Link>
           <Link
             href="/multiplayer"
-            className="inline-flex items-center gap-2 bg-amber-400 px-5 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 hover:bg-amber-300"
+            className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
           >
             <PlusCircle className="h-4 w-4" />
             Create New Room
           </Link>
           <Link
             href="/mode"
-            className="inline-flex items-center gap-2 border border-white/15 bg-[#060a14] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-200 hover:border-white/30"
+            className="inline-flex items-center gap-2 border border-white/15 bg-[#0b0c10] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:border-white/30"
           >
             <Users className="h-4 w-4" />
             Auction Modes

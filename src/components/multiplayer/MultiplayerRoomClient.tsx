@@ -149,21 +149,21 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
     snapshot.status === "COMPLETED";
 
   return (
-    <div className="min-h-screen bg-[#060a14] text-slate-100">
-      <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#070c18]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 px-4 py-3 sm:px-6">
+    <div className="bg-broadcast-grid min-h-screen text-[#f5f2eb]">
+      <header className="sticky top-0 z-40 border-b border-white/[0.1] bg-[#0b0c10]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
             <img
               src="/assets/logo.png"
               alt="TATA IPL 2027"
-              className="h-10 w-10 object-contain"
+              className="h-9 w-9 object-contain"
             />
-            <div>
-              <div className="text-sm font-extrabold tracking-tight text-white">
-                TATA IPL 2027 MULTIPLAYER
+            <div className="border-l border-white/15 pl-3">
+              <div className="font-display text-sm font-extrabold uppercase tracking-[0.16em] text-[#e8a838]">
+                TATA IPL 2027 // WAR ROOM
               </div>
-              <div className="text-[11px] text-slate-400">
-                Room {snapshot.roomCode} • {snapshot.participants.length}/8 Humans • {snapshot.bots.length} Bots
+              <div className="font-mono text-[11px] text-neutral-400">
+                ROOM {snapshot.roomCode} • {snapshot.participants.length}/8 HUMANS • {snapshot.bots.length} BOTS
               </div>
             </div>
           </Link>
@@ -177,17 +177,19 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             )}
 
             {myState && (
-              <div className="flex items-center gap-2.5 border border-white/10 bg-[#090f1d] px-3 py-1.5 text-xs">
+              <div className="flex items-center gap-2.5 border border-white/15 bg-[#12141a] px-3 py-1.5 text-xs">
                 {myState.franchise.logoPath && (
                   <img
                     src={myState.franchise.logoPath}
                     alt={myState.franchise.shortName}
-                    className="h-6 w-6 object-contain"
+                    className="h-5 w-5 object-contain"
                   />
                 )}
-                <div>
-                  <span className="font-bold text-white">{myState.franchise.shortName}</span>{" "}
-                  <span className="font-bold tabular-nums text-amber-400">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-sm font-extrabold text-[#f5f2eb]">
+                    {myState.franchise.shortName}
+                  </span>
+                  <span className="font-mono font-bold tabular-nums text-[#e8a838]">
                     {formatCr(myState.purseRemainingCr)}
                   </span>
                 </div>
@@ -263,7 +265,7 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
         </div>
       )}
 
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6">
         {error && (
           <div className="mb-4 flex items-center justify-between border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs font-semibold text-rose-200">
             <span>{error}</span>

@@ -207,32 +207,31 @@ export function MultiplayerAuctionFloor({
 
   return (
     <div className="space-y-4">
-      {/* TOP MULTIPLAYER CONTROL BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-white/[0.08] bg-[#090f1d] px-4 py-2.5">
+      {/* TOP BROADCAST COMMAND BAR */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border border-white/[0.1] bg-[#12141a] px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-3 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-amber-400">
+          <span className="font-display inline-flex items-center gap-1.5 text-sm font-extrabold uppercase tracking-[0.14em] text-[#e8a838]">
             <Gavel className="h-3.5 w-3.5" />
-            {snapshot.round === "initial" ? "Live Multiplayer" : "Accelerated Round"}
+            {snapshot.round === "initial" ? "Broadcast War Room" : "Accelerated Round"}
           </span>
 
           {currentPlayer && (
-            <span className="inline-flex items-center gap-1 border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-300">
-              <Layers className="h-3 w-3" />
+            <span className="font-mono border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-bold text-cyan-300">
               SET {currentPlayer.setNo} • {currentPlayer.setCode}
             </span>
           )}
 
-          <span className="tabular-nums text-slate-400">
-            Lot <strong className="text-white">{Math.min(snapshot.currentIndex + 1, snapshot.totalQueueCount)}</strong> /{" "}
-            <strong className="text-white">{snapshot.totalQueueCount}</strong>
+          <span className="font-mono tabular-nums text-neutral-400">
+            LOT <strong className="text-[#f5f2eb]">{Math.min(snapshot.currentIndex + 1, snapshot.totalQueueCount)}</strong>/
+            <strong className="text-[#f5f2eb]">{snapshot.totalQueueCount}</strong>
           </span>
 
-          <span className="hidden tabular-nums text-slate-400 sm:inline">
-            Sold <strong className="text-emerald-400">{snapshot.purchasedPlayers.length}</strong> • Unsold{" "}
+          <span className="hidden font-mono tabular-nums text-neutral-400 sm:inline">
+            SOLD <strong className="text-emerald-400">{snapshot.purchasedPlayers.length}</strong> • UNSOLD{" "}
             <strong className="text-rose-400">{snapshot.unsoldCount}</strong>
             {(snapshot.skippedCount ?? 0) > 0 && (
               <>
-                {" "}• Skipped <strong className="text-amber-300">{snapshot.skippedCount}</strong>
+                {" "}• SKIPPED <strong className="text-[#e8a838]">{snapshot.skippedCount}</strong>
               </>
             )}
           </span>
@@ -407,12 +406,12 @@ export function MultiplayerAuctionFloor({
         </div>
       )}
 
-      {/* MAIN 2-COLUMN BROADCAST WORKSPACE */}
-      <div className="grid gap-4 lg:grid-cols-12 lg:items-start">
-        {/* LEFT: PLAYER PRESENTATION & BIDDING CONTROLS */}
-        <section className="lg:col-span-7">
+      {/* 3-COLUMN BROADCAST WAR ROOM WORKSPACE */}
+      <div className="grid gap-3 xl:grid-cols-12 xl:items-start">
+        {/* CENTER (5 COLS): PLAYER PRESENTATION & BIDDING CONTROLS */}
+        <section className="order-1 xl:order-2 xl:col-span-5">
           {currentPlayer && (
-            <div className="border border-white/[0.1] bg-[#090f1d]">
+            <div className="border border-white/[0.12] bg-[#12141a]">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#060a14] px-5 py-2.5 text-xs">
                 <div className="flex items-center gap-2.5">
                   <span className="bg-sky-500/20 px-2 py-0.5 font-extrabold text-sky-300">
@@ -500,7 +499,7 @@ export function MultiplayerAuctionFloor({
                       )}
                     </div>
 
-                    <h2 className="mt-1.5 text-3xl font-black tracking-tight text-white sm:text-4xl">
+                    <h2 className="font-display mt-1.5 text-3xl font-extrabold uppercase leading-none tracking-tight text-[#f5f2eb] sm:text-4xl">
                       {currentPlayer.name}
                     </h2>
                     <p className="mt-1 text-xs text-slate-400">
@@ -536,7 +535,7 @@ export function MultiplayerAuctionFloor({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 items-center gap-3 border border-white/[0.08] bg-[#050811] px-4 py-3.5">
+                  <div className="grid grid-cols-3 items-center gap-3 border border-white/[0.1] bg-[#0b0c10] px-4 py-3.5">
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Base Price
@@ -714,23 +713,23 @@ export function MultiplayerAuctionFloor({
           )}
         </section>
 
-        {/* RIGHT: ALL 10 FRANCHISE COMPETITION */}
-        <section className="border border-white/[0.08] bg-[#090f1d] p-4 lg:col-span-5">
-          <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-white">
-              Live Franchise Competition (10 Teams)
+        {/* LEFT (3 COLS): 10-FRANCHISE LIVE PURSE & STATUS LEDGER */}
+        <section className="order-2 border border-white/[0.1] bg-[#12141a] p-3 xl:order-1 xl:col-span-3">
+          <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.09] pb-2">
+            <h3 className="font-display text-xs font-extrabold uppercase tracking-[0.14em] text-[#f5f2eb]">
+              Franchise Ledger
             </h3>
-            <span className="text-[11px] tabular-nums text-slate-400">
+            <span className="font-mono text-[10px] font-bold uppercase tabular-nums text-neutral-400">
               {
                 Object.values(snapshot.lotStatuses).filter(
                   (s) => s.status === "LEADING" || s.status === "BIDDING"
                 ).length
               }{" "}
-              Active
+              ACTIVE
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-1">
             {Object.values(snapshot.runtimeMap).map((st) => {
               const sn = st.franchise.shortName;
               const info = snapshot.lotStatuses[sn] || {
@@ -815,10 +814,9 @@ export function MultiplayerAuctionFloor({
             })}
           </div>
         </section>
-      </div>
 
-      {/* BOTTOM 2-COLUMN SECTION: SOLD PLAYERS & REMAINING SET PLAYERS */}
-      <div className="grid gap-4 lg:grid-cols-2">
+        {/* RIGHT (4 COLS): SOLD PLAYERS & REMAINING SET STACK */}
+        <div className="order-3 space-y-3 xl:col-span-4">
         {/* LEFT PANEL — SOLD PLAYERS & BID DETAILS */}
         <SectionFrame className="flex flex-col">
           <SectionHeader
@@ -1014,6 +1012,7 @@ export function MultiplayerAuctionFloor({
           )}
         </SectionFrame>
       </div>
+    </div>
 
       {/* FLOATING DRAGGABLE ROOM CHAT */}
       <FloatingRoomChat
