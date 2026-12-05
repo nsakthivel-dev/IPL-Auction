@@ -20,6 +20,7 @@ interface Props {
   totalChatCount?: number;
   currentUserId: string;
   players?: AuctionPlayer[];
+  allPlayers?: AuctionPlayer[];
   onSend: (message: string, mentions?: ChatPlayerMention[]) => void;
   onInspectPlayer?: (p: InspectablePlayer) => void;
 }
@@ -45,6 +46,7 @@ export function FloatingRoomChat({
   totalChatCount,
   currentUserId,
   players = [],
+  allPlayers,
   onSend,
   onInspectPlayer,
 }: Props) {
@@ -85,9 +87,9 @@ export function FloatingRoomChat({
 
   const playerById = useMemo(() => {
     const map = new Map<string, AuctionPlayer>();
-    for (const p of players) map.set(p.id, p);
+    for (const p of allPlayers ?? players) map.set(p.id, p);
     return map;
-  }, [players]);
+  }, [allPlayers, players]);
 
   const mentionSuggestions = useMemo(() => {
     if (!mentionMatch || players.length === 0) return [];

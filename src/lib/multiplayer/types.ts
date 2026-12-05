@@ -139,6 +139,7 @@ export interface PublicRoomSnapshot {
   purchasedPlayers: PurchasedPlayer[];
   soldBidHistories: Record<string, SoldPlayerBidEntry[]>;
   remainingSetPlayers: RemainingSetPlayer[];
+  activeAuctionPlayerIds?: string[];
   unsoldCount: number;
   skippedCount: number;
   notAuctionedCount?: number;

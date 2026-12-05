@@ -172,6 +172,9 @@ export function MultiplayerRoomClient({
   const showTicker = isFloorPhase || snapshot.status === "COMPLETED";
 
   const auctionPlayerById = new Map(finalAuctionList.map((p) => [p.id, p]));
+  const activeLoopPlayers = (snapshot.activeAuctionPlayerIds ?? [])
+    .map((id) => auctionPlayerById.get(id))
+    .filter((p): p is AuctionPlayer => Boolean(p));
   const unsoldPoolPlayers = (snapshot.unsoldIds ?? [])
     .map((id) => auctionPlayerById.get(id))
     .filter((p): p is AuctionPlayer => Boolean(p));
@@ -367,7 +370,8 @@ export function MultiplayerRoomClient({
                 router.push("/multiplayer");
               });
             }}
-            players={finalAuctionList}
+            players={activeLoopPlayers}
+            allPlayers={finalAuctionList}
             onInspectPlayer={setInspectedPlayer}
             onSendChat={(message, mentions) => emitAction("room:chat", { message, mentions })}
           />
@@ -377,7 +381,8 @@ export function MultiplayerRoomClient({
           <MultiplayerAuctionFloor
             snapshot={snapshot}
             currentUserId={creds.userId}
-            players={finalAuctionList}
+            players={activeLoopPlayers}
+            allPlayers={finalAuctionList}
             isStartingAuction={isStartingAuction}
             onStartAuction={() => emitAction("room:start")}
             onBid={(requestId) => emitAction("room:bid", { requestId })}

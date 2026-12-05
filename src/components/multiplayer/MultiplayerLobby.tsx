@@ -31,6 +31,7 @@ interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
   players?: AuctionPlayer[];
+  allPlayers?: AuctionPlayer[];
   onSelectFranchise: (franchiseId: string | null) => void;
   onSetReady: (ready: boolean) => void;
   onAddBot: (franchiseId: string) => void;
@@ -47,6 +48,7 @@ export function MultiplayerLobby({
   snapshot,
   currentUserId,
   players = [],
+  allPlayers,
   onSelectFranchise,
   onSetReady,
   onAddBot,
@@ -546,6 +548,7 @@ export function MultiplayerLobby({
         totalChatCount={snapshot.totalChatCount}
         currentUserId={currentUserId}
         players={players}
+        allPlayers={allPlayers}
         onSend={onSendChat}
         onInspectPlayer={onInspectPlayer}
       />

@@ -2158,6 +2158,23 @@ export class MultiplayerRoomManager {
       remainingSetPlayers.sort((a, b) => a.name.localeCompare(b.name));
     }
 
+    const activeAuctionPlayerIds: string[] = [];
+    if (st) {
+      const finishedIds = new Set<string>([
+        ...purchased.map((p) => p.id),
+        ...st.unsoldIds,
+        ...(st.skippedIds ?? []),
+      ]);
+      const seenActive = new Set<string>();
+      for (let i = st.currentIndex; i < st.queueIds.length; i++) {
+        const pid = st.queueIds[i];
+        if (!pid || seenActive.has(pid)) continue;
+        if (i > st.currentIndex && finishedIds.has(pid)) continue;
+        seenActive.add(pid);
+        activeAuctionPlayerIds.push(pid);
+      }
+    }
+
     return {
       roomId: room.roomId,
       roomCode: room.roomCode,
@@ -2191,6 +2208,7 @@ export class MultiplayerRoomManager {
       purchasedPlayers: purchased,
       soldBidHistories: st?.soldBidHistories ?? {},
       remainingSetPlayers,
+      activeAuctionPlayerIds,
       unsoldCount: st?.unsoldIds.length ?? 0,
       skippedCount: st?.skippedIds?.length ?? 0,
       notAuctionedCount: st?.notAuctionedIds?.length ?? 0,

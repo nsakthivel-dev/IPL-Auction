@@ -33,6 +33,7 @@ interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
   players?: AuctionPlayer[];
+  allPlayers?: AuctionPlayer[];
   isSoloMode?: boolean;
   isStartingAuction?: boolean;
   onStartAuction: () => void;
@@ -83,6 +84,7 @@ export function MultiplayerAuctionFloor({
   snapshot,
   currentUserId,
   players = [],
+  allPlayers,
   isSoloMode = false,
   isStartingAuction = false,
   onStartAuction,
@@ -1164,6 +1166,7 @@ export function MultiplayerAuctionFloor({
           totalChatCount={snapshot.totalChatCount}
           currentUserId={currentUserId}
           players={players}
+          allPlayers={allPlayers}
           onSend={onSendChat}
           onInspectPlayer={onInspectPlayer}
         />
