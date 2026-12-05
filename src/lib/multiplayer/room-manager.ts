@@ -922,7 +922,7 @@ export class MultiplayerRoomManager {
     if (skipCount >= requiredMajority) {
       poll.status = "APPROVED";
       poll.remainingMs = 0;
-      poll.resolvedMessage = "SET SKIPPED BY MAJORITY VOTE";
+      poll.resolvedMessage = `SKIPPING SET ${poll.setNo} — PROCESSING AI RESULTS`;
       this.stopPollTimer(roomId);
       this.schedulePollCleanup(roomId, poll.pollId);
       this.executeSkipCurrentSet(room, poll.setNo, poll.setCode, poll.setName);
@@ -1012,50 +1012,161 @@ export class MultiplayerRoomManager {
     const st = room.auctionState;
     if (!st) return;
 
-    st.aiOnlySetNo = targetSetNo;
-    st.aiOnlySetCode = targetSetCode;
-    st.aiOnlySetName = targetSetName;
+    const humanFranchiseIds = new Set(
+      room.participants
+        .map((p) => p.franchiseId)
+        .filter((fid): fid is string => Boolean(fid))
+    );
 
-    const humanFranchiseIds = room.participants
-      .map((p) => p.franchiseId)
-      .filter((fid): fid is string => Boolean(fid));
+    const alreadyProcessed = new Set<string>([
+      ...st.purchased.map((p) => p.id),
+      ...st.unsoldIds,
+      ...(st.skippedIds ?? []),
+    ]);
 
-    const newReasons = { ...st.lot.withdrawnReasons };
-    const newWithdrawn = new Set(st.lot.withdrawnTeams);
-    for (const fid of humanFranchiseIds) {
-      if (st.lot.leaderTeamId !== fid) {
-        newWithdrawn.add(fid);
-        if (!newReasons[fid]) newReasons[fid] = "Withdrew";
+    let nextSetIdx = -1;
+    let soldInSet = 0;
+    let unsoldInSet = 0;
+
+    for (let i = st.currentIndex; i < st.queueIds.length; i++) {
+      const pid = st.queueIds[i];
+      const player = this.playerById.get(pid);
+      if (!player) continue;
+
+      if (player.setNo !== targetSetNo) {
+        nextSetIdx = i;
+        break;
       }
+
+      if (alreadyProcessed.has(pid)) continue;
+      alreadyProcessed.add(pid);
+
+      const remainingPool = st.queueIds
+        .slice(i + 1)
+        .map((id) => this.playerById.get(id))
+        .filter((p): p is AuctionPlayer => Boolean(p));
+
+      let runtimeMap = buildFranchiseRuntimeMap(
+        this.dataset.franchises,
+        this.dataset.retainedPlayers,
+        st.purchased
+      );
+      const analysesCache = Object.fromEntries(
+        Object.entries(runtimeMap).map(([tid, rt]) => [
+          tid,
+          analyzeFranchiseSquad(rt, this.dataset.playerStatistics),
+        ])
+      );
+
+      // Preserve any existing AI lead on the active lot; otherwise start clean for AI-only auction
+      let currentBid: number | null = null;
+      let leader: string | null = null;
+      const lotBids: Array<{
+        sequence: number;
+        teamId: string;
+        amountCr: number;
+        timestamp: number;
+      }> = [];
+
+      if (
+        i === st.currentIndex &&
+        st.lot.player?.id === player.id &&
+        !st.lot.resolved &&
+        st.lot.leaderTeamId &&
+        !humanFranchiseIds.has(st.lot.leaderTeamId)
+      ) {
+        currentBid = st.lot.currentBidCr;
+        leader = st.lot.leaderTeamId;
+        lotBids.push(...(st.currentLotBids ?? []));
+      }
+
+      const withdrawn = new Set<string>(humanFranchiseIds);
+      for (let step = 0; step < 75; step++) {
+        const res = evaluateAllAiFranchises(
+          runtimeMap,
+          "",
+          player,
+          remainingPool,
+          currentBid,
+          leader,
+          withdrawn,
+          this.dataset.playerStatistics,
+          analysesCache,
+          undefined,
+          humanFranchiseIds
+        );
+        for (const w of res.newlyWithdrawn) {
+          withdrawn.add(w.teamId);
+        }
+        if (!res.winningBid) break;
+        currentBid = res.winningBid.amountCr;
+        leader = res.winningBid.teamId;
+        lotBids.push({
+          sequence: lotBids.length + 1,
+          teamId: leader,
+          amountCr: currentBid,
+          timestamp: Date.now(),
+        });
+      }
+
+      if (leader && currentBid !== null) {
+        const commit = commitAtomicPurchase(
+          this.dataset.franchises,
+          this.dataset.retainedPlayers,
+          st.purchased,
+          player,
+          leader,
+          currentBid,
+          st.round
+        );
+        if (commit.ok) {
+          st.purchased = commit.purchasedPlayers;
+          st.soldBidHistories = {
+            ...(st.soldBidHistories ?? {}),
+            [player.id]: lotBids,
+          };
+          soldInSet++;
+          st.feed = [
+            {
+              id: crypto.randomUUID(),
+              type: "SOLD",
+              teamId: leader,
+              amountCr: currentBid,
+              message: `Player sold to ${leader} for ${formatCr(currentBid)}.`,
+              timestamp: Date.now(),
+            },
+            ...st.feed.slice(0, 79),
+          ];
+          this.pushSystemChat(
+            room,
+            `SOLD: ${player.name} → ${leader} for ${formatCr(currentBid)}`
+          );
+          continue;
+        }
+      }
+
+      if (!st.unsoldIds.includes(player.id)) {
+        st.unsoldIds = [...st.unsoldIds, player.id];
+      }
+      unsoldInSet++;
     }
 
-    st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), ...humanFranchiseIds]));
+    st.aiOnlySetNo = null;
+    st.aiOnlySetCode = null;
+    st.aiOnlySetName = null;
+    st.userSkippedTeams = [];
 
-    if (st.lot.phase === "PLAYER_INTRODUCTION" || st.lot.phase === "COUNTDOWN") {
-      const dur = getPhaseDurationMs("OPEN_FOR_BIDDING");
-      st.countdownMs = dur;
-      st.phaseDurationMs = dur;
-      st.lot = {
-        ...st.lot,
-        phase: "OPEN_FOR_BIDDING",
-        withdrawnTeams: Array.from(newWithdrawn),
-        withdrawnReasons: newReasons,
-      };
-    } else {
-      st.lot = {
-        ...st.lot,
-        withdrawnTeams: Array.from(newWithdrawn),
-        withdrawnReasons: newReasons,
-      };
-    }
-
-    this.aiCheckCountdown.set(room.roomId, 150);
     this.pushSystemChat(
       room,
-      `SET SKIPPED BY HUMAN TEAMS – AI AUCTIONS IN PROGRESS (SET ${targetSetNo} • ${targetSetCode} • ${targetSetName}).`
+      `SET ${targetSetNo} (${targetSetCode} • ${targetSetName}) skipped — AI processed ${soldInSet} sold, ${unsoldInSet} unsold.`
     );
-    this.persist(room);
-    this.emitRoomUpdate(room);
+
+    if (nextSetIdx !== -1) {
+      st.currentIndex = nextSetIdx - 1;
+    } else {
+      st.currentIndex = st.queueIds.length - 1;
+    }
+    this.advanceToNextLot(room);
   }
 
   skipCurrentPlayer(

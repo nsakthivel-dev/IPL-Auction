@@ -319,19 +319,6 @@ export function MultiplayerAuctionFloor({
         </div>
       </div>
 
-      {/* AI-ONLY SKIPPED SET BANNER */}
-      {isAiOnlySet && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-amber-200">
-          <span className="inline-flex items-center gap-2">
-            <SkipForward className="h-4 w-4 text-amber-400" />
-            SET SKIPPED BY HUMAN TEAMS – AI AUCTIONS IN PROGRESS
-          </span>
-          <span className="text-[11px] font-semibold text-amber-300/90">
-            SET {snapshot.aiOnlySetNo} • {snapshot.aiOnlySetCode}
-          </span>
-        </div>
-      )}
-
       {/* SYNCHRONIZED SKIP-SET MAJORITY POLL BANNER */}
       {poll && (
         <div

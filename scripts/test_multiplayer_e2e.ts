@@ -504,25 +504,30 @@ async function runTests() {
     assert.equal(afterSkipSnap.skipPoll!.status, "APPROVED", "25b. Majority SKIP approves poll");
     assert.equal(
       afterSkipSnap.skipPoll!.resolvedMessage,
-      "SET SKIPPED BY MAJORITY VOTE",
-      "25c. Exact skip confirmation message set"
+      `SKIPPING SET ${activeSetNo} — PROCESSING AI RESULTS`,
+      "25c. Brief processing message shown"
     );
     assert.equal(
       afterSkipSnap.aiOnlySetNo,
-      activeSetNo,
-      "25d. Approved Skip Set activates AI-only processing for current set"
+      null,
+      "25d. Rapid backend AI processing completed without leaving AI-only set active"
     );
-    assert.equal(
+    assert.notEqual(
       afterSkipSnap.currentPlayer!.setNo,
       activeSetNo,
-      "25e. Current set remains active for individual AI-only player auctions"
+      "25e. Immediately transitioned to next official set"
     );
-    assert.equal(afterSkipSnap.purchasedPlayers.length, soldBeforeSkip, "25f. Remaining players not marked Sold immediately");
-    assert.equal(afterSkipSnap.unsoldCount, unsoldBeforeSkip, "25g. Remaining players not marked Unsold immediately");
-    const humanBidInAiSet = await emitAck<{ ok: boolean }>(clients[3], "room:bid", {
-      requestId: "req-human-in-ai-set",
-    });
-    assert.equal(humanBidInAiSet.ok, false, "25h. Human bids blocked during AI-only skipped set");
+    assert.ok(
+      afterSkipSnap.purchasedPlayers.length + afterSkipSnap.unsoldCount >
+        soldBeforeSkip + unsoldBeforeSkip,
+      "25f. Remaining set players processed into Sold/Unsold records"
+    );
+    for (const sp of afterSkipSnap.purchasedPlayers) {
+      assert.ok(
+        Array.isArray(afterSkipSnap.soldBidHistories[sp.id]),
+        `25g. Bid history preserved for sold player ${sp.name}`
+      );
+    }
 
     // 26. Final 10-franchise audit
     const audit = auditAllFranchises(afterSkipSnap.runtimeMap);
