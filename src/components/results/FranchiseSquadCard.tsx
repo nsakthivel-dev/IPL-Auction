@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowUpRight, Globe2, Shield, Sparkles } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 import type { PublicFranchiseResult } from "@/lib/multiplayer/types";
+import { MetricTile } from "../ui/AuctionPrimitives";
 import { SquadShareControls } from "./SquadShareControls";
 
 interface Props {
@@ -23,7 +24,7 @@ function PlayerThumb({ src, name }: { src: string; name: string }) {
       src={imgSrc}
       alt={name}
       onError={() => setImgSrc("/assets/players/placeholder.svg")}
-      className="h-7 w-7 shrink-0 rounded-full border border-white/10 bg-[#040710] object-cover"
+      className="h-7 w-7 shrink-0 rounded-[2px] border border-white/10 bg-[#040710] object-cover"
     />
   );
 }
@@ -108,38 +109,22 @@ export function FranchiseSquadCard({
 
         {/* Squad KPI Grid */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <div className="border border-white/[0.07] bg-[#060a14] px-3 py-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Squad Size
-            </div>
-            <div className="mt-0.5 text-base font-black tabular-nums text-white">
-              {result.squadSize}/25
-            </div>
-          </div>
-          <div className="border border-white/[0.07] bg-[#060a14] px-3 py-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Overseas
-            </div>
-            <div className="mt-0.5 text-base font-black tabular-nums text-sky-300">
-              {result.overseasCount}/8
-            </div>
-          </div>
-          <div className="border border-white/[0.07] bg-[#060a14] px-3 py-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Purse Spent
-            </div>
-            <div className="mt-0.5 text-base font-black tabular-nums text-emerald-300">
-              {formatCr(result.purseSpentCr)}
-            </div>
-          </div>
-          <div className="border border-white/[0.07] bg-[#060a14] px-3 py-2">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Remaining
-            </div>
-            <div className="mt-0.5 text-base font-black tabular-nums text-amber-400">
-              {formatCr(result.purseRemainingCr)}
-            </div>
-          </div>
+          <MetricTile label="Squad Size" value={`${result.squadSize}/25`} />
+          <MetricTile
+            label="Overseas"
+            value={`${result.overseasCount}/8`}
+            valueClassName="text-sky-300"
+          />
+          <MetricTile
+            label="Purse Spent"
+            value={formatCr(result.purseSpentCr)}
+            valueClassName="text-emerald-300"
+          />
+          <MetricTile
+            label="Remaining"
+            value={formatCr(result.purseRemainingCr)}
+            valueClassName="text-amber-400"
+          />
         </div>
 
         {/* Auction Buys */}

@@ -23,6 +23,7 @@ import { playBidSound, playGavelSound } from "@/lib/ai/sound";
 import type { AuctionStatePhase, FranchiseLotStatus } from "@/lib/ai/state-machine";
 import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
+import { SectionFrame, SectionHeader } from "../ui/AuctionPrimitives";
 import { FloatingRoomChat } from "./FloatingRoomChat";
 
 interface Props {
@@ -819,16 +820,15 @@ export function MultiplayerAuctionFloor({
       {/* BOTTOM 2-COLUMN SECTION: SOLD PLAYERS & REMAINING SET PLAYERS */}
       <div className="grid gap-4 lg:grid-cols-2">
         {/* LEFT PANEL — SOLD PLAYERS & BID DETAILS */}
-        <section className="flex flex-col border border-white/[0.08] bg-[#090f1d]">
-          <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#060a14]/75 px-4 py-2.5">
-            <h3 className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
-              <Trophy className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Sold Players &amp; Bid Details</span>
-            </h3>
-            <span className="font-mono text-[11px] font-bold tabular-nums text-emerald-400">
-              {snapshot.purchasedPlayers.length} sold
-            </span>
-          </div>
+        <SectionFrame className="flex flex-col">
+          <SectionHeader
+            title="Sold Players & Bid Details"
+            rightSlot={
+              <span className="font-mono text-[11px] font-bold tabular-nums text-emerald-400">
+                {snapshot.purchasedPlayers.length} sold
+              </span>
+            }
+          />
 
           {snapshot.purchasedPlayers.length === 0 ? (
             <div className="px-4 py-4 text-xs text-slate-500">
@@ -862,7 +862,7 @@ export function MultiplayerAuctionFloor({
                               (e.currentTarget as HTMLImageElement).src =
                                 "/assets/players/placeholder.svg";
                             }}
-                            className="h-8 w-8 shrink-0 rounded-full border border-white/10 bg-[#040710] object-cover"
+                            className="h-8 w-8 shrink-0 rounded-[2px] border border-white/10 bg-[#040710] object-cover"
                           />
                           <div className="min-w-0">
                             <div className="truncate text-xs font-bold text-white">
@@ -956,24 +956,20 @@ export function MultiplayerAuctionFloor({
                 })}
             </div>
           )}
-        </section>
+        </SectionFrame>
 
         {/* RIGHT PANEL — REMAINING PLAYERS IN CURRENT SET (ALPHABETICAL A-Z) */}
-        <section className="flex flex-col border border-white/[0.08] bg-[#090f1d]">
-          <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#060a14]/75 px-4 py-2.5">
-            <h3 className="flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
-              <Layers className="h-3.5 w-3.5 text-amber-400" />
-              <span>
-                Remaining in{" "}
-                {currentPlayer
-                  ? `SET ${currentPlayer.setNo} • ${currentPlayer.setCode}`
-                  : "Current Set"}
+        <SectionFrame className="flex flex-col">
+          <SectionHeader
+            title={`Remaining in ${
+              currentPlayer ? `SET ${currentPlayer.setNo} • ${currentPlayer.setCode}` : "Current Set"
+            }`}
+            rightSlot={
+              <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
+                {snapshot.remainingSetPlayers.length} left (A–Z)
               </span>
-            </h3>
-            <span className="font-mono text-[11px] font-bold tabular-nums text-amber-300">
-              {snapshot.remainingSetPlayers.length} left (A–Z)
-            </span>
-          </div>
+            }
+          />
 
           {snapshot.remainingSetPlayers.length === 0 ? (
             <div className="px-4 py-4 text-xs text-slate-500">
@@ -1016,7 +1012,7 @@ export function MultiplayerAuctionFloor({
               ))}
             </div>
           )}
-        </section>
+        </SectionFrame>
       </div>
 
       {/* FLOATING DRAGGABLE ROOM CHAT */}

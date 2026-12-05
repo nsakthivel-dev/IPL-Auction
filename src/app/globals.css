@@ -2,12 +2,33 @@
 
 :root {
   color-scheme: dark;
+  --ipl-bg-canvas: #060a14;
+  --ipl-bg-surface: #090f1d;
+  --ipl-bg-elevated: #0d1629;
+  --ipl-border-subtle: rgba(255, 255, 255, 0.08);
+  --ipl-border-strong: rgba(255, 255, 255, 0.16);
+  --ipl-accent-gold: #f59e0b;
+  --ipl-accent-emerald: #10b981;
+  --ipl-accent-rose: #f43f5e;
+  --ipl-text-primary: #f8fafc;
+  --ipl-text-secondary: #cbd5e1;
+  --ipl-text-muted: #94a3b8;
+  --ipl-radius-sm: 2px;
 }
 
 body {
-  background-color: #060a14;
-  color: #f8fafc;
+  background-color: var(--ipl-bg-canvas);
+  color: var(--ipl-text-primary);
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--ipl-accent-gold);
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
@@ -21,7 +42,7 @@ body {
 
 ::-webkit-scrollbar-thumb {
   background: #1e293b;
-  border-radius: 9999px;
+  border-radius: 2px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
