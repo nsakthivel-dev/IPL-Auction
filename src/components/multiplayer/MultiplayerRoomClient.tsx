@@ -367,7 +367,9 @@ export function MultiplayerRoomClient({
                 router.push("/multiplayer");
               });
             }}
-            onSendChat={(message) => emitAction("room:chat", { message })}
+            players={finalAuctionList}
+            onInspectPlayer={setInspectedPlayer}
+            onSendChat={(message, mentions) => emitAction("room:chat", { message, mentions })}
           />
         )}
 
@@ -375,6 +377,7 @@ export function MultiplayerRoomClient({
           <MultiplayerAuctionFloor
             snapshot={snapshot}
             currentUserId={creds.userId}
+            players={finalAuctionList}
             isStartingAuction={isStartingAuction}
             onStartAuction={() => emitAction("room:start")}
             onBid={(requestId) => emitAction("room:bid", { requestId })}
@@ -385,7 +388,7 @@ export function MultiplayerRoomClient({
             onEndAuction={() => emitAction("room:end_auction")}
             onRequestSkipSet={() => emitAction("room:skip_poll_request")}
             onVoteSkipSet={(pollId, vote) => emitAction("room:skip_poll_vote", { pollId, vote })}
-            onSendChat={(message) => emitAction("room:chat", { message })}
+            onSendChat={(message, mentions) => emitAction("room:chat", { message, mentions })}
             onInspectPlayer={setInspectedPlayer}
           />
         )}

@@ -21,7 +21,8 @@ import {
 import { canFranchiseBid, formatCr, getNextBidAmount } from "@/lib/auction-engine";
 import { playBidSound, playGavelSound } from "@/lib/ai/sound";
 import type { AuctionStatePhase, FranchiseLotStatus } from "@/lib/ai/state-machine";
-import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
+import type { ChatPlayerMention, PublicRoomSnapshot } from "@/lib/multiplayer/types";
+import type { AuctionPlayer } from "@/lib/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
 import { PlayerCareerStatsGrid } from "../PlayerCareerStatsGrid";
 import { SectionFrame, SectionHeader } from "../ui/AuctionPrimitives";
@@ -31,6 +32,7 @@ import { LotResultOverlay } from "./LotResultOverlay";
 interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
+  players?: AuctionPlayer[];
   isSoloMode?: boolean;
   isStartingAuction?: boolean;
   onStartAuction: () => void;
@@ -42,7 +44,7 @@ interface Props {
   onEndAuction: () => void;
   onRequestSkipSet: () => void;
   onVoteSkipSet: (pollId: string, vote: "SKIP" | "CONTINUE") => void;
-  onSendChat: (message: string) => void;
+  onSendChat: (message: string, mentions?: ChatPlayerMention[]) => void;
   onInspectPlayer: (p: InspectablePlayer) => void;
 }
 
@@ -80,6 +82,7 @@ function formatTime(ts: number): string {
 export function MultiplayerAuctionFloor({
   snapshot,
   currentUserId,
+  players = [],
   isSoloMode = false,
   isStartingAuction = false,
   onStartAuction,
@@ -1158,8 +1161,11 @@ export function MultiplayerAuctionFloor({
       {!isSoloMode && (
         <FloatingRoomChat
           messages={snapshot.chat}
+          totalChatCount={snapshot.totalChatCount}
           currentUserId={currentUserId}
+          players={players}
           onSend={onSendChat}
+          onInspectPlayer={onInspectPlayer}
         />
       )}
     </div>

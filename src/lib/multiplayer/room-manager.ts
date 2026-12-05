@@ -15,6 +15,7 @@ import type { AuctionPlayer, FranchiseRuntimeState } from "../types";
 import { getRoomDatabase, type StoredParticipant, type StoredRoomRecord } from "./room-db";
 import { persistFinalResultsIfCompleted } from "./results-store";
 import type {
+  ChatPlayerMention,
   ClientSessionCredentials,
   MultiplayerAuctionState,
   PublicRoomSnapshot,
@@ -122,7 +123,7 @@ export class MultiplayerRoomManager {
       message,
       timestamp: Date.now(),
     };
-    room.chat = [...room.chat.slice(-119), msg];
+    room.chat = [...room.chat.slice(-1999), msg];
     getRoomDatabase().appendChat(msg);
   }
 
@@ -1579,15 +1580,33 @@ export class MultiplayerRoomManager {
   sendChat(
     roomId: string,
     userId: string,
-    message: string
+    message: string,
+    mentions?: ChatPlayerMention[]
   ): { ok: true } | { ok: false; error: string } {
     const room = this.rooms.get(roomId);
     if (!room) return { ok: false, error: "Room not found." };
     const participant = room.participants.find((p) => p.userId === userId);
     if (!participant) return { ok: false, error: "Not a member of this room." };
 
-    const clean = message.trim().slice(0, 280);
+    const clean = [...message.trim()].slice(0, 500).join("");
     if (!clean) return { ok: false, error: "Empty message." };
+
+    const validMentions: ChatPlayerMention[] = [];
+    if (Array.isArray(mentions) && mentions.length > 0) {
+      const seen = new Set<string>();
+      for (const m of mentions) {
+        if (!m?.playerId || seen.has(m.playerId)) continue;
+        const p = this.playerById.get(m.playerId);
+        if (!p) continue;
+        seen.add(p.id);
+        validMentions.push({
+          playerId: p.id,
+          playerName: p.name,
+          role: p.role,
+          photoPath: p.photoPath,
+        });
+      }
+    }
 
     const msg: RoomChatMessage = {
       id: crypto.randomUUID(),
@@ -1596,9 +1615,10 @@ export class MultiplayerRoomManager {
       displayName: participant.displayName,
       type: "CHAT",
       message: clean,
+      mentions: validMentions.length > 0 ? validMentions : undefined,
       timestamp: Date.now(),
     };
-    room.chat = [...room.chat.slice(-119), msg];
+    room.chat = [...room.chat.slice(-1999), msg];
     getRoomDatabase().appendChat(msg);
     this.emitRoomUpdate(room);
     return { ok: true };
@@ -2158,6 +2178,7 @@ export class MultiplayerRoomManager {
       })),
       bots: [...room.bots],
       chat: [...room.chat],
+      totalChatCount: room.chat.length,
       runtimeMap,
       currentPlayer,
       totalQueueCount: st?.queueIds.length ?? 0,

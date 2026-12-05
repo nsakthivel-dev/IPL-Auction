@@ -18,12 +18,19 @@ import {
 } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 import { FRANCHISE_STADIUMS, MULTIPLAYER_MODE_BACKGROUND } from "@/lib/stadiums";
-import type { ParticipantSlotState, PublicRoomSnapshot } from "@/lib/multiplayer/types";
+import type {
+  ChatPlayerMention,
+  ParticipantSlotState,
+  PublicRoomSnapshot,
+} from "@/lib/multiplayer/types";
+import type { AuctionPlayer } from "@/lib/types";
+import type { InspectablePlayer } from "../PlayerAnalyticsModal";
 import { FloatingRoomChat } from "./FloatingRoomChat";
 
 interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
+  players?: AuctionPlayer[];
   onSelectFranchise: (franchiseId: string | null) => void;
   onSetReady: (ready: boolean) => void;
   onAddBot: (franchiseId: string) => void;
@@ -32,12 +39,14 @@ interface Props {
   onKickParticipant: (targetUserId: string) => void;
   onStartAuction: () => void;
   onLeaveRoom: () => void;
-  onSendChat: (message: string) => void;
+  onInspectPlayer?: (p: InspectablePlayer) => void;
+  onSendChat: (message: string, mentions?: ChatPlayerMention[]) => void;
 }
 
 export function MultiplayerLobby({
   snapshot,
   currentUserId,
+  players = [],
   onSelectFranchise,
   onSetReady,
   onAddBot,
@@ -46,6 +55,7 @@ export function MultiplayerLobby({
   onKickParticipant,
   onStartAuction,
   onLeaveRoom,
+  onInspectPlayer,
   onSendChat,
 }: Props) {
   const [copiedCode, setCopiedCode] = useState(false);
@@ -533,8 +543,11 @@ export function MultiplayerLobby({
 
       <FloatingRoomChat
         messages={snapshot.chat}
+        totalChatCount={snapshot.totalChatCount}
         currentUserId={currentUserId}
+        players={players}
         onSend={onSendChat}
+        onInspectPlayer={onInspectPlayer}
       />
       </div>
     </>

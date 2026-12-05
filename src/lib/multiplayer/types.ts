@@ -35,6 +35,13 @@ export interface RoomBot {
   addedAt: number;
 }
 
+export interface ChatPlayerMention {
+  playerId: string;
+  playerName: string;
+  role?: string;
+  photoPath?: string;
+}
+
 export interface RoomChatMessage {
   id: string;
   roomId: string;
@@ -42,6 +49,7 @@ export interface RoomChatMessage {
   displayName?: string;
   type: "CHAT" | "SYSTEM";
   message: string;
+  mentions?: ChatPlayerMention[];
   timestamp: number;
 }
 
@@ -118,6 +126,7 @@ export interface PublicRoomSnapshot {
   participants: RoomParticipant[];
   bots: RoomBot[];
   chat: RoomChatMessage[];
+  totalChatCount?: number;
   runtimeMap: Record<string, FranchiseRuntimeState>;
   currentPlayer: AuctionPlayer | null;
   totalQueueCount: number;

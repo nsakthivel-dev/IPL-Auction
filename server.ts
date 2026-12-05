@@ -288,13 +288,21 @@ app.prepare().then(() => {
 
     socket.on(
       "room:chat",
-      (payload: { message: string }, ack?: (res: unknown) => void) => {
+      (
+        payload: {
+          message: string;
+          mentions?: Array<{ playerId: string; playerName: string; role?: string; photoPath?: string }>;
+        },
+        ack?: (res: unknown) => void
+      ) => {
         const auth = requireAuth();
         if (!auth) {
           ack?.({ ok: false, error: "Unauthorized." });
           return;
         }
-        ack?.(manager.sendChat(auth.roomId, auth.userId, payload?.message || ""));
+        ack?.(
+          manager.sendChat(auth.roomId, auth.userId, payload?.message || "", payload?.mentions)
+        );
       }
     );
 

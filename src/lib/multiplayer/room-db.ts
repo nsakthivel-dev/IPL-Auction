@@ -96,6 +96,7 @@ class MultiplayerRoomDatabase {
         display_name TEXT,
         type TEXT NOT NULL,
         message TEXT NOT NULL,
+        mentions_json TEXT,
         timestamp INTEGER NOT NULL,
         FOREIGN KEY (room_id) REFERENCES rooms(room_id) ON DELETE CASCADE
       );
@@ -111,6 +112,12 @@ class MultiplayerRoomDatabase {
         results_json TEXT NOT NULL
       );
     `);
+
+    try {
+      this.db.exec("ALTER TABLE room_chat ADD COLUMN mentions_json TEXT");
+    } catch {
+      // Column already exists
+    }
   }
 
   saveAuctionResultOnce(result: FinalAuctionResultsPayload) {
@@ -215,8 +222,8 @@ class MultiplayerRoomDatabase {
   appendChat(msg: RoomChatMessage) {
     this.db
       .prepare(
-        `INSERT OR IGNORE INTO room_chat (id, room_id, user_id, display_name, type, message, timestamp)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO room_chat (id, room_id, user_id, display_name, type, message, mentions_json, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         msg.id,
@@ -225,6 +232,7 @@ class MultiplayerRoomDatabase {
         msg.displayName ?? null,
         msg.type,
         msg.message,
+        msg.mentions && msg.mentions.length > 0 ? JSON.stringify(msg.mentions) : null,
         msg.timestamp
       );
   }
@@ -267,17 +275,22 @@ class MultiplayerRoomDatabase {
         added_at: number;
       }>;
 
-      const chatRows = this.db
-        .prepare("SELECT * FROM room_chat WHERE room_id = ? ORDER BY timestamp ASC LIMIT 120")
-        .all(row.room_id) as Array<{
-        id: string;
-        room_id: string;
-        user_id: string | null;
-        display_name: string | null;
-        type: "CHAT" | "SYSTEM";
-        message: string;
-        timestamp: number;
-      }>;
+      const chatRows = (
+        this.db
+          .prepare(
+            "SELECT * FROM room_chat WHERE room_id = ? ORDER BY timestamp DESC LIMIT 2000"
+          )
+          .all(row.room_id) as Array<{
+          id: string;
+          room_id: string;
+          user_id: string | null;
+          display_name: string | null;
+          type: "CHAT" | "SYSTEM";
+          message: string;
+          mentions_json: string | null;
+          timestamp: number;
+        }>
+      ).reverse();
 
       return {
         roomId: row.room_id,
@@ -312,6 +325,7 @@ class MultiplayerRoomDatabase {
           displayName: c.display_name ?? undefined,
           type: c.type,
           message: c.message,
+          mentions: c.mentions_json ? JSON.parse(c.mentions_json) : undefined,
           timestamp: c.timestamp,
         })),
       };
