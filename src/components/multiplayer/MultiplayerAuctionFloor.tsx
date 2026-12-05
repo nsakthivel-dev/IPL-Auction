@@ -206,9 +206,9 @@ export function MultiplayerAuctionFloor({
   const myPollVote = poll ? poll.votes[currentUserId] ?? null : null;
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-2.5 xl:h-full xl:min-h-0">
       {/* TOP BROADCAST COMMAND BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-white/[0.1] bg-[#12141a] px-4 py-2.5">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border border-white/[0.1] bg-[#12141a] px-3.5 py-2">
         <div className="flex flex-wrap items-center gap-3 text-xs">
           <span className="font-display inline-flex items-center gap-1.5 text-sm font-extrabold uppercase tracking-[0.14em] text-[#e8a838]">
             <Gavel className="h-3.5 w-3.5" />
@@ -322,7 +322,7 @@ export function MultiplayerAuctionFloor({
       {/* SYNCHRONIZED SKIP-SET MAJORITY POLL BANNER */}
       {poll && (
         <div
-          className={`border px-4 py-3 ${poll.status === "APPROVED"
+          className={`shrink-0 border px-4 py-2.5 ${poll.status === "APPROVED"
             ? "border-emerald-500/50 bg-emerald-950/50"
             : poll.status === "REJECTED" || poll.status === "EXPIRED"
               ? "border-slate-700 bg-[#0b1326]"
@@ -407,12 +407,12 @@ export function MultiplayerAuctionFloor({
       )}
 
       {/* 3-COLUMN BROADCAST WAR ROOM WORKSPACE */}
-      <div className="grid gap-3 xl:grid-cols-12 xl:items-start">
+      <div className="grid gap-3 xl:min-h-0 xl:flex-1 xl:grid-cols-12 xl:items-stretch">
         {/* CENTER (5 COLS): PLAYER PRESENTATION & BIDDING CONTROLS */}
-        <section className="order-1 xl:order-2 xl:col-span-5">
+        <section className="order-1 xl:order-2 xl:col-span-5 xl:h-full xl:min-h-0">
           {currentPlayer && (
-            <div className="border border-white/[0.12] bg-[#12141a]">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#060a14] px-5 py-2.5 text-xs">
+            <div className="flex flex-col border border-white/[0.12] bg-[#12141a] xl:h-full xl:min-h-0">
+              <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] bg-[#060a14] px-4 py-2 text-xs">
                 <div className="flex items-center gap-2.5">
                   <span className="bg-sky-500/20 px-2 py-0.5 font-extrabold text-sky-300">
                     SET {currentPlayer.setNo} • {currentPlayer.setCode}
@@ -445,7 +445,7 @@ export function MultiplayerAuctionFloor({
               </div>
 
               {!lot.resolved && snapshot.phaseDurationMs > 0 && (
-                <div className="h-1 w-full bg-slate-900">
+                <div className="h-1 w-full shrink-0 bg-slate-900">
                   <div
                     className={`h-full transition-[width] duration-75 ease-linear ${isPaused
                       ? "bg-amber-500/50"
@@ -462,12 +462,12 @@ export function MultiplayerAuctionFloor({
 
               <div
                 key={currentPlayer.id}
-                className="animate-lot-enter grid gap-6 p-6 sm:grid-cols-12 sm:items-center"
+                className="animate-lot-enter grid gap-4 p-4 sm:grid-cols-12 sm:items-center xl:min-h-0 xl:flex-1 xl:overflow-y-auto 2xl:gap-5 2xl:p-5"
               >
                 <button
                   type="button"
                   onClick={() => onInspectPlayer({ kind: "auction", data: currentPlayer })}
-                  className="group relative mx-auto h-60 w-48 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-5 sm:h-68 sm:w-full"
+                  className="group relative mx-auto h-48 w-40 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-5 sm:h-52 sm:w-full 2xl:h-64"
                 >
                   <img
                     src={imgSrc}
@@ -477,7 +477,7 @@ export function MultiplayerAuctionFloor({
                   />
                 </button>
 
-                <div className="space-y-5 sm:col-span-7">
+                <div className="space-y-3 sm:col-span-7 2xl:space-y-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em]">
                       <span className="text-amber-400">{currentPlayer.role}</span>
@@ -499,7 +499,7 @@ export function MultiplayerAuctionFloor({
                       )}
                     </div>
 
-                    <h2 className="font-display mt-1.5 text-3xl font-extrabold uppercase leading-none tracking-tight text-[#f5f2eb] sm:text-4xl">
+                    <h2 className="font-display mt-1 text-2xl font-extrabold uppercase leading-none tracking-tight text-[#f5f2eb] sm:text-3xl 2xl:text-4xl">
                       {currentPlayer.name}
                     </h2>
                     <p className="mt-1 text-xs text-slate-400">
@@ -508,12 +508,12 @@ export function MultiplayerAuctionFloor({
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-3 border-y border-white/[0.08] py-3 text-left">
+                  <div className="grid grid-cols-3 border-y border-white/[0.08] py-2 text-left 2xl:py-3">
                     <div className="pr-3">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         IPL Appearances
                       </div>
-                      <div className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
+                      <div className="mt-0.5 text-base font-extrabold tabular-nums text-white 2xl:text-lg">
                         {currentPlayer.caps.ipl ?? "—"}
                       </div>
                     </div>
@@ -521,7 +521,7 @@ export function MultiplayerAuctionFloor({
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         IPL 2026
                       </div>
-                      <div className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
+                      <div className="mt-0.5 text-base font-extrabold tabular-nums text-white 2xl:text-lg">
                         {currentPlayer.caps.ipl2026 ?? "—"}
                       </div>
                     </div>
@@ -529,18 +529,18 @@ export function MultiplayerAuctionFloor({
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                         T20Is
                       </div>
-                      <div className="mt-0.5 text-lg font-extrabold tabular-nums text-white">
+                      <div className="mt-0.5 text-base font-extrabold tabular-nums text-white 2xl:text-lg">
                         {currentPlayer.caps.t20 ?? "—"}
                       </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 items-center gap-3 border border-white/[0.1] bg-[#0b0c10] px-4 py-3.5">
+                  <div className="grid grid-cols-3 items-center gap-2.5 border border-white/[0.1] bg-[#0b0c10] px-3 py-2.5 2xl:gap-3 2xl:px-4 2xl:py-3.5">
                     <div>
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Base Price
                       </div>
-                      <div className="mt-0.5 text-base font-bold tabular-nums text-slate-200">
+                      <div className="mt-0.5 text-sm font-bold tabular-nums text-slate-200 2xl:text-base">
                         {formatCr(currentPlayer.reservePriceCr)}
                       </div>
                     </div>
@@ -552,7 +552,7 @@ export function MultiplayerAuctionFloor({
                       <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
                         {lot.currentBidCr !== null ? "Current Bid" : "Opening At"}
                       </div>
-                      <div className="mt-0.5 text-2xl font-black tracking-tight tabular-nums text-amber-400 sm:text-3xl">
+                      <div className="mt-0.5 text-xl font-black tracking-tight tabular-nums text-amber-400 sm:text-2xl 2xl:text-3xl">
                         {formatCr(lot.currentBidCr ?? currentPlayer.reservePriceCr)}
                       </div>
                     </div>
@@ -562,15 +562,15 @@ export function MultiplayerAuctionFloor({
                         Leading Franchise
                       </div>
                       {lot.leaderTeamId ? (
-                        <div className="animate-bid-pulse mt-0.5 flex items-center justify-end gap-2">
+                        <div className="animate-bid-pulse mt-0.5 flex items-center justify-end gap-1.5">
                           {snapshot.runtimeMap[lot.leaderTeamId]?.franchise.logoPath && (
                             <img
                               src={snapshot.runtimeMap[lot.leaderTeamId].franchise.logoPath!}
                               alt={lot.leaderTeamId}
-                              className="h-6 w-6 object-contain"
+                              className="h-5 w-5 object-contain 2xl:h-6 2xl:w-6"
                             />
                           )}
-                          <span className="text-lg font-black text-white">
+                          <span className="text-base font-black text-white 2xl:text-lg">
                             {lot.leaderTeamId}
                           </span>
                         </div>
@@ -589,7 +589,7 @@ export function MultiplayerAuctionFloor({
                       lot.phase === "SOLD" ||
                       lot.phase === "UNSOLD") && (
                       <div
-                        className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
+                        className={`flex items-center justify-between border px-3 py-1.5 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
                           ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
                           : lot.phase === "UNSOLD"
                             ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
@@ -620,14 +620,14 @@ export function MultiplayerAuctionFloor({
               </div>
 
               {userState && (
-                <div className="border-t border-white/[0.08] bg-[#060a14] px-5 py-4">
-                  <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2.5">
+                <div className="shrink-0 border-t border-white/[0.08] bg-[#060a14] px-4 py-2.5 2xl:px-5 2xl:py-3.5">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs 2xl:mb-3">
+                    <div className="flex items-center gap-2">
                       {userState.franchise.logoPath && (
                         <img
                           src={userState.franchise.logoPath}
                           alt={userTeamId}
-                          className="h-7 w-7 object-contain"
+                          className="h-6 w-6 object-contain"
                         />
                       )}
                       <div>
@@ -648,12 +648,12 @@ export function MultiplayerAuctionFloor({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => onBid(crypto.randomUUID())}
                         disabled={!userValidation.allowed || lot.resolved}
-                        className="inline-flex items-center gap-2 bg-amber-400 px-6 py-2.5 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                        className="inline-flex items-center gap-2 bg-amber-400 px-5 py-2 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 2xl:px-6 2xl:py-2.5"
                       >
                         <Gavel className="h-4 w-4" />
                         BID {formatCr(nextBidCr)}
@@ -669,7 +669,7 @@ export function MultiplayerAuctionFloor({
                           lot.leaderTeamId === userTeamId ||
                           lot.withdrawnTeams.includes(userTeamId)
                         }
-                        className="inline-flex items-center gap-1.5 border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-700 disabled:opacity-40 2xl:px-4 2xl:py-2.5"
                       >
                         <XCircle className="h-4 w-4 text-rose-400" />
                         WITHDRAW
@@ -685,7 +685,7 @@ export function MultiplayerAuctionFloor({
                           lot.leaderTeamId === userTeamId ||
                           lot.withdrawnTeams.includes(userTeamId)
                         }
-                        className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
+                        className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40 2xl:px-4 2xl:py-2.5"
                       >
                         <SkipForward className="h-4 w-4 text-amber-400" />
                         SKIP THIS PLAYER
@@ -714,8 +714,8 @@ export function MultiplayerAuctionFloor({
         </section>
 
         {/* LEFT (3 COLS): 10-FRANCHISE LIVE PURSE & STATUS LEDGER */}
-        <section className="order-2 border border-white/[0.1] bg-[#12141a] p-3 xl:order-1 xl:col-span-3">
-          <div className="mb-2.5 flex items-center justify-between border-b border-white/[0.09] pb-2">
+        <section className="order-2 flex flex-col border border-white/[0.1] bg-[#12141a] p-2.5 xl:order-1 xl:col-span-3 xl:h-full xl:min-h-0">
+          <div className="mb-2 flex shrink-0 items-center justify-between border-b border-white/[0.09] pb-1.5">
             <h3 className="font-display text-xs font-extrabold uppercase tracking-[0.14em] text-[#f5f2eb]">
               Franchise Ledger
             </h3>
@@ -729,7 +729,7 @@ export function MultiplayerAuctionFloor({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 xl:grid-cols-1">
+          <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 xl:min-h-0 xl:flex-1 xl:grid-cols-1 xl:grid-rows-10">
             {Object.values(snapshot.runtimeMap).map((st) => {
               const sn = st.franchise.shortName;
               const info = snapshot.lotStatuses[sn] || {
@@ -747,7 +747,7 @@ export function MultiplayerAuctionFloor({
               return (
                 <div
                   key={sn}
-                  className={`flex flex-col justify-between border p-2.5 transition-all duration-200 ${isLeading
+                  className={`flex min-h-[48px] items-center justify-between gap-2 border px-2.5 py-1 transition-all duration-200 xl:h-full xl:min-h-0 ${isLeading
                     ? "border-amber-400 bg-amber-500/15"
                     : isBidding
                       ? "border-emerald-500/50 bg-emerald-500/10"
@@ -756,59 +756,56 @@ export function MultiplayerAuctionFloor({
                         : "border-white/[0.08] bg-[#060a14]"
                     }`}
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-2">
-                      {st.franchise.logoPath && (
-                        <img
-                          src={st.franchise.logoPath}
-                          alt={sn}
-                          className={`h-7 w-7 shrink-0 object-contain ${isLeading || isBidding ? "scale-105" : ""
-                            }`}
-                        />
-                      )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1">
-                          <span className="text-xs font-black text-white">{sn}</span>
-                          {isMe ? (
-                            <span className="bg-amber-400 px-1 text-[8px] font-black text-slate-950">
-                              USER
-                            </span>
-                          ) : humanName ? (
-                            <span className="truncate bg-sky-500/20 px-1 text-[8px] font-bold text-sky-300">
-                              {humanName}
-                            </span>
-                          ) : (
-                            <span className="bg-slate-800 px-1 text-[8px] font-bold text-slate-400">
-                              BOT
-                            </span>
-                          )}
-                        </div>
-                        <div className="text-[10px] tabular-nums text-slate-400">
-                          {st.totalPlayers}/25 • {st.overseasSlots} OS
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right">
-                      <span
-                        className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider ${COMP_BADGE[info.status]
+                  <div className="flex min-w-0 items-center gap-2">
+                    {st.franchise.logoPath && (
+                      <img
+                        src={st.franchise.logoPath}
+                        alt={sn}
+                        className={`h-6 w-6 shrink-0 object-contain 2xl:h-7 2xl:w-7 ${isLeading || isBidding ? "scale-105" : ""
                           }`}
-                      >
-                        {info.status}
-                      </span>
-                      <div className="mt-0.5 text-[11px] font-bold tabular-nums text-amber-400">
-                        {formatCr(st.purseRemainingCr)}
+                      />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1">
+                        <span className="font-display text-xs font-extrabold tracking-wide text-white">
+                          {sn}
+                        </span>
+                        {isMe ? (
+                          <span className="bg-amber-400 px-1 text-[8px] font-black text-slate-950">
+                            USER
+                          </span>
+                        ) : humanName ? (
+                          <span className="truncate bg-sky-500/20 px-1 text-[8px] font-bold text-sky-300">
+                            {humanName}
+                          </span>
+                        ) : (
+                          <span className="bg-slate-800 px-1 text-[8px] font-bold text-slate-400">
+                            BOT
+                          </span>
+                        )}
+                      </div>
+                      <div className="truncate font-mono text-[10px] tabular-nums text-slate-400">
+                        {st.totalPlayers}/25 • {st.overseasSlots} OS
+                        {info.lastBidCr !== null && (
+                          <span className="ml-1.5 font-bold text-emerald-300">
+                            • {formatCr(info.lastBidCr)}
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
 
-                  {info.lastBidCr !== null && (
-                    <div className="mt-1.5 flex items-center justify-between border-t border-white/[0.06] pt-1 text-[10px]">
-                      <span className="font-bold tabular-nums text-white">
-                        Bid: {formatCr(info.lastBidCr)}
-                      </span>
+                  <div className="shrink-0 text-right">
+                    <span
+                      className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider leading-none ${COMP_BADGE[info.status]
+                        }`}
+                    >
+                      {info.status}
+                    </span>
+                    <div className="mt-0.5 font-mono text-[11px] font-bold tabular-nums leading-none text-amber-400">
+                      {formatCr(st.purseRemainingCr)}
                     </div>
-                  )}
+                  </div>
                 </div>
               );
             })}
@@ -816,9 +813,9 @@ export function MultiplayerAuctionFloor({
         </section>
 
         {/* RIGHT (4 COLS): SOLD PLAYERS & REMAINING SET STACK */}
-        <div className="order-3 space-y-3 xl:col-span-4">
+        <div className="order-3 flex flex-col gap-2.5 xl:col-span-4 xl:h-full xl:min-h-0">
         {/* LEFT PANEL — SOLD PLAYERS & BID DETAILS */}
-        <SectionFrame className="flex flex-col">
+        <SectionFrame className="flex min-h-0 flex-1 flex-col">
           <SectionHeader
             title="Sold Players & Bid Details"
             rightSlot={
@@ -829,11 +826,11 @@ export function MultiplayerAuctionFloor({
           />
 
           {snapshot.purchasedPlayers.length === 0 ? (
-            <div className="px-4 py-4 text-xs text-slate-500">
+            <div className="min-h-0 flex-1 px-4 py-3 text-xs text-slate-500">
               No players sold yet. Confirmed sales and bid histories will appear here.
             </div>
           ) : (
-            <div className="max-h-[268px] divide-y divide-white/[0.06] overflow-y-auto">
+            <div className="max-h-[260px] min-h-0 flex-1 divide-y divide-white/[0.06] overflow-y-auto xl:max-h-none">
               {[...snapshot.purchasedPlayers]
                 .reverse()
                 .filter((p, idx, arr) => arr.findIndex((x) => x.id === p.id) === idx)
@@ -957,7 +954,7 @@ export function MultiplayerAuctionFloor({
         </SectionFrame>
 
         {/* RIGHT PANEL — REMAINING PLAYERS IN CURRENT SET (ALPHABETICAL A-Z) */}
-        <SectionFrame className="flex flex-col">
+        <SectionFrame className="flex min-h-0 flex-1 flex-col">
           <SectionHeader
             title={`Remaining in ${
               currentPlayer ? `SET ${currentPlayer.setNo} • ${currentPlayer.setCode}` : "Current Set"
@@ -970,11 +967,11 @@ export function MultiplayerAuctionFloor({
           />
 
           {snapshot.remainingSetPlayers.length === 0 ? (
-            <div className="px-4 py-4 text-xs text-slate-500">
+            <div className="min-h-0 flex-1 px-4 py-3 text-xs text-slate-500">
               No remaining un-auctioned players in this set.
             </div>
           ) : (
-            <div className="max-h-[268px] divide-y divide-white/[0.06] overflow-y-auto">
+            <div className="max-h-[260px] min-h-0 flex-1 divide-y divide-white/[0.06] overflow-y-auto pb-12 xl:max-h-none">
               {snapshot.remainingSetPlayers.map((p) => (
                 <div
                   key={p.id}

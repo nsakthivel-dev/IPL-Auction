@@ -143,15 +143,22 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
 
   const me = snapshot.participants.find((p) => p.userId === creds.userId);
   const myState = me?.franchiseId ? snapshot.runtimeMap[me.franchiseId] : null;
-  const showTicker =
+  const isFloorPhase =
+    snapshot.status === "STARTING" ||
     snapshot.status === "LIVE" ||
-    snapshot.status === "PAUSED" ||
-    snapshot.status === "COMPLETED";
+    snapshot.status === "PAUSED";
+  const showTicker = isFloorPhase || snapshot.status === "COMPLETED";
 
   return (
-    <div className="bg-broadcast-grid min-h-screen text-[#f5f2eb]">
-      <header className="sticky top-0 z-40 border-b border-white/[0.1] bg-[#0b0c10]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-2.5 sm:px-6">
+    <div
+      className={`bg-broadcast-grid text-[#f5f2eb] ${
+        isFloorPhase
+          ? "min-h-screen xl:flex xl:h-[100dvh] xl:flex-col xl:overflow-hidden"
+          : "min-h-screen"
+      }`}
+    >
+      <header className="sticky top-0 z-40 shrink-0 border-b border-white/[0.1] bg-[#0b0c10]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-4 px-4 py-2 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
             <img
               src="/assets/logo.png"
@@ -199,11 +206,11 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
         </div>
       </header>
 
-      {/* Horizontal Live Sold Players Ticker during Live / Paused / Completed */}
+      {/* Horizontal Live Sold Players Ticker (reserved height on floor to prevent layout shift) */}
       {showTicker && (
-        <div className="border-b border-white/[0.08] bg-[#04070f]">
-          <div className="mx-auto flex max-w-[1440px] items-center overflow-hidden px-4 sm:px-6">
-            <div className="flex shrink-0 items-center gap-2 border-r border-white/[0.08] py-2 pr-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
+        <div className="h-8 shrink-0 border-b border-white/[0.08] bg-[#04070f]">
+          <div className="mx-auto flex h-full max-w-[1600px] items-center overflow-hidden px-4 sm:px-6">
+            <div className="flex h-full shrink-0 items-center gap-2 border-r border-white/[0.08] pr-3.5 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-300">
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
                   snapshot.purchasedPlayers.length > 0
@@ -215,11 +222,13 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
             </div>
 
             {snapshot.purchasedPlayers.length === 0 ? (
-              <div className="truncate py-2 pl-4 text-xs text-slate-500">
-                Auction live — confirmed player sales will stream here.
+              <div className="truncate pl-4 text-xs text-slate-500">
+                {snapshot.status === "STARTING"
+                  ? "Auction ready — confirmed player sales will stream here once bidding begins."
+                  : "Auction live — confirmed player sales will stream here."}
               </div>
             ) : (
-              <div className="auction-ticker-wrap relative flex-1 overflow-hidden py-2">
+              <div className="auction-ticker-wrap relative flex h-full flex-1 items-center overflow-hidden">
                 <div
                   className="auction-ticker-track flex items-center whitespace-nowrap"
                   style={{
@@ -265,7 +274,13 @@ export function MultiplayerRoomClient({ roomId, playerStatistics }: Props) {
         </div>
       )}
 
-      <main className="mx-auto max-w-[1600px] px-4 py-4 sm:px-6">
+      <main
+        className={`mx-auto w-full max-w-[1600px] px-4 sm:px-6 ${
+          isFloorPhase
+            ? "py-3 xl:flex xl:min-h-0 xl:flex-1 xl:flex-col xl:py-2.5"
+            : "py-4"
+        }`}
+      >
         {error && (
           <div className="mb-4 flex items-center justify-between border border-rose-500/50 bg-rose-950/60 px-4 py-2.5 text-xs font-semibold text-rose-200">
             <span>{error}</span>
