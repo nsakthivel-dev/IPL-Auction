@@ -87,6 +87,8 @@ export function MultiplayerAuctionFloor({
   const [liveCountdownMs, setLiveCountdownMs] = useState<number>(snapshot.countdownMs);
   const prevBidCountRef = useRef<number>(0);
   const prevPhaseRef = useRef<AuctionStatePhase>("READY");
+  const timelineScrollRef = useRef<HTMLDivElement | null>(null);
+  const prevTopFeedIdRef = useRef<string | null>(snapshot.feed[0]?.id ?? null);
 
   const me = snapshot.participants.find((p) => p.userId === currentUserId);
   const userTeamId = me?.franchiseId || "";
@@ -169,6 +171,17 @@ export function MultiplayerAuctionFloor({
     lot.resolved,
   ]);
 
+  useEffect(() => {
+    const topId = snapshot.feed[0]?.id ?? null;
+    if (topId && topId !== prevTopFeedIdRef.current) {
+      prevTopFeedIdRef.current = topId;
+      const el = timelineScrollRef.current;
+      if (el && el.scrollTop <= 16) {
+        el.scrollTop = 0;
+      }
+    }
+  }, [snapshot.feed]);
+
   const effectiveCountdownMs = isPaused ? snapshot.countdownMs : liveCountdownMs;
   const countdownSec = (effectiveCountdownMs / 1000).toFixed(1);
   const countdownPct =
@@ -225,13 +238,12 @@ export function MultiplayerAuctionFloor({
           </span>
 
           <span
-            className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${
-              isWaitingToStart
-                ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
-                : isPaused
+            className={`border px-2 py-0.5 text-[10px] font-extrabold tracking-widest ${isWaitingToStart
+              ? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+              : isPaused
                 ? "border-amber-500/50 bg-amber-500/20 text-amber-300"
                 : phaseBadge.cls
-            }`}
+              }`}
           >
             {isWaitingToStart ? "WAITING TO START" : isPaused ? "PAUSED" : phaseBadge.label}
           </span>
@@ -578,28 +590,27 @@ export function MultiplayerAuctionFloor({
                       lot.phase === "SOLD" ||
                       lot.phase === "UNSOLD") && (
                       <div
-                        className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${
-                          lot.phase === "SOLD"
-                            ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
-                            : lot.phase === "UNSOLD"
+                        className={`mt-3 flex items-center justify-between border px-3.5 py-2 text-xs font-extrabold uppercase tracking-wider ${lot.phase === "SOLD"
+                          ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                          : lot.phase === "UNSOLD"
                             ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
                             : lot.phase === "FINAL_CALL"
-                            ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
-                            : lot.phase === "GOING_TWICE"
-                            ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
-                            : "border-orange-500/50 bg-orange-500/15 text-orange-200"
-                        }`}
+                              ? "border-rose-500 bg-rose-600/25 text-rose-200 animate-pulse"
+                              : lot.phase === "GOING_TWICE"
+                                ? "border-rose-500/50 bg-rose-500/15 text-rose-200"
+                                : "border-orange-500/50 bg-orange-500/15 text-orange-200"
+                          }`}
                       >
                         <span>
                           {lot.phase === "GOING_ONCE"
                             ? `GOING ONCE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
                             : lot.phase === "GOING_TWICE"
-                            ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
-                            : lot.phase === "FINAL_CALL"
-                            ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
-                            : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
-                            ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
-                            : "UNSOLD"}
+                              ? `GOING TWICE${lot.leaderTeamId ? ` — ${lot.leaderTeamId}` : ""}`
+                              : lot.phase === "FINAL_CALL"
+                                ? `FINAL CALL${lot.leaderTeamId ? ` — ${lot.leaderTeamId} AT ${formatCr(lot.currentBidCr!)}` : ""}`
+                                : lot.phase === "SOLD" && lot.leaderTeamId && lot.currentBidCr !== null
+                                  ? `SOLD TO ${lot.leaderTeamId} FOR ${formatCr(lot.currentBidCr)}`
+                                  : "UNSOLD"}
                         </span>
                         {!lot.resolved && (
                           <span className="font-mono tabular-nums">{countdownSec}s</span>
@@ -781,65 +792,142 @@ export function MultiplayerAuctionFloor({
       </div>
 
       {/* BOTTOM: LIVE BIDDING TIMELINE */}
-      <div className="border border-white/[0.08] bg-[#090f1d] p-4">
-        <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
-          <h3 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
-            <Clock className="h-3.5 w-3.5 text-amber-400" />
-            Live Bidding Timeline
-          </h3>
-          <span className="text-[11px] tabular-nums text-slate-400">
-            {snapshot.feed.length} events
+      <section className="border border-white/[0.08] bg-[#090f1d]">
+        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[#060a14]/70 px-4 py-2">
+          <div className="flex items-center gap-2">
+            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+            <h3 className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-white">
+              Live Bidding Timeline
+            </h3>
+          </div>
+          <span className="font-mono text-[11px] font-semibold tabular-nums text-slate-400">
+            {snapshot.feed.length} {snapshot.feed.length === 1 ? "event" : "events"}
           </span>
         </div>
 
         {snapshot.feed.length === 0 ? (
-          <p className="text-xs text-slate-500">No auction events yet.</p>
+          <div className="px-4 py-3 text-xs text-slate-500">
+            Waiting for live auction events...
+          </div>
         ) : (
-          <div className="max-h-48 divide-y divide-white/[0.05] overflow-y-auto pr-1">
-            {snapshot.feed.map((ev) => {
-              const teamLogo = ev.teamId ? snapshot.runtimeMap[ev.teamId]?.franchise.logoPath : null;
-              return (
-                <div
-                  key={ev.id}
-                  className="flex items-center justify-between bg-[#060a14]/60 px-3 py-1.5 text-xs"
-                >
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="shrink-0 font-mono text-[10px] tabular-nums text-slate-500">
-                      {formatTime(ev.timestamp)}
-                    </span>
-                    {teamLogo && (
-                      <img
-                        src={teamLogo}
-                        alt={ev.teamId}
-                        className="h-4 w-4 shrink-0 object-contain"
-                      />
-                    )}
-                    <span
-                      className={`truncate ${ev.type === "SOLD"
-                        ? "font-bold text-emerald-300"
-                        : ev.type === "UNSOLD"
-                          ? "font-bold text-rose-300"
-                          : ev.type === "WITHDRAW"
-                            ? "text-slate-400"
-                            : ev.teamId === userTeamId
-                              ? "font-bold text-amber-300"
-                              : "text-slate-200"
+          <div
+            ref={timelineScrollRef}
+            className="max-h-[198px] divide-y divide-white/[0.05] overflow-y-auto"
+          >
+            {snapshot.feed
+              .filter((ev, idx, arr) => arr.findIndex((x) => x.id === ev.id) === idx)
+              .map((ev, idx) => {
+                const teamLogo = ev.teamId
+                  ? snapshot.runtimeMap[ev.teamId]?.franchise.logoPath
+                  : null;
+                const isLatest = idx === 0;
+
+                let tag = "LOT";
+                let tagCls = "text-sky-300 bg-sky-500/10";
+                let rowCls = isLatest ? "bg-white/[0.035]" : "bg-transparent";
+                let descCls = "text-slate-200";
+                let description = ev.message;
+
+                if (ev.type === "BID") {
+                  tag = "BID";
+                  tagCls =
+                    ev.teamId === userTeamId
+                      ? "text-amber-300 bg-amber-500/15"
+                      : "text-emerald-300 bg-emerald-500/10";
+                  descCls =
+                    ev.teamId === userTeamId ? "font-bold text-amber-200" : "font-semibold text-white";
+                  description =
+                    ev.teamId && ev.amountCr !== undefined
+                      ? `${ev.teamId} BID ${formatCr(ev.amountCr)}`
+                      : ev.message;
+                } else if (ev.type === "WITHDRAW") {
+                  tag = "OUT";
+                  tagCls = "text-slate-400 bg-slate-800/80";
+                  descCls = "text-slate-400";
+                  description = ev.teamId ? `${ev.teamId} WITHDREW` : ev.message;
+                } else if (ev.type === "GOING_ONCE") {
+                  tag = "CALL 1";
+                  tagCls = "text-amber-300 bg-amber-500/15";
+                  rowCls = "bg-amber-500/[0.06]";
+                  descCls = "font-bold text-amber-200";
+                  description = `GOING ONCE${ev.teamId ? ` — ${ev.teamId}` : ""}`;
+                } else if (ev.type === "GOING_TWICE") {
+                  tag = "CALL 2";
+                  tagCls = "text-amber-200 bg-amber-500/20";
+                  rowCls = "bg-amber-500/[0.09]";
+                  descCls = "font-bold text-amber-100";
+                  description = `GOING TWICE${ev.teamId ? ` — ${ev.teamId}` : ""}`;
+                } else if (ev.type === "FINAL_CALL") {
+                  tag = "FINAL";
+                  tagCls = "text-rose-200 bg-rose-500/25";
+                  rowCls = "bg-rose-500/[0.12]";
+                  descCls = "font-extrabold text-rose-200";
+                  description = `FINAL CALL${ev.teamId ? ` — ${ev.teamId}` : ""}`;
+                } else if (ev.type === "SOLD") {
+                  tag = "SOLD";
+                  tagCls = "text-emerald-200 bg-emerald-500/25";
+                  rowCls = "bg-emerald-500/[0.11]";
+                  descCls = "font-extrabold text-emerald-200";
+                  description =
+                    ev.teamId && ev.amountCr !== undefined
+                      ? `SOLD TO ${ev.teamId} — ${formatCr(ev.amountCr)}`
+                      : ev.message;
+                } else if (ev.type === "UNSOLD") {
+                  tag = "UNSOLD";
+                  tagCls = "text-rose-300 bg-rose-500/15";
+                  rowCls = "bg-rose-950/30";
+                  descCls = "font-bold text-rose-300";
+                  description = "PLAYER UNSOLD";
+                }
+
+                return (
+                  <div
+                    key={ev.id}
+                    className={`flex items-center justify-between gap-3 px-4 py-1.5 text-xs transition-colors ${rowCls} ${
+                      isLatest ? "border-l-2 border-l-amber-400" : "border-l-2 border-l-transparent"
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span className="w-[62px] shrink-0 font-mono text-[11px] tabular-nums text-slate-500">
+                        {formatTime(ev.timestamp)}
+                      </span>
+
+                      <span
+                        className={`w-14 shrink-0 py-0.5 text-center text-[10px] font-extrabold uppercase tracking-wider ${tagCls}`}
+                      >
+                        {tag}
+                      </span>
+
+                      <span className="flex w-5 shrink-0 items-center justify-center">
+                        {teamLogo ? (
+                          <img
+                            src={teamLogo}
+                            alt={ev.teamId || "Franchise"}
+                            className="h-4 w-4 object-contain"
+                          />
+                        ) : (
+                          <span className="h-1.5 w-1.5 rounded-full bg-slate-700" />
+                        )}
+                      </span>
+
+                      <span className={`truncate ${descCls}`}>{description}</span>
+                    </div>
+
+                    {ev.amountCr !== undefined && (
+                      <span
+                        className={`shrink-0 font-mono text-xs font-extrabold tabular-nums ${
+                          ev.type === "SOLD" ? "text-emerald-300" : "text-amber-300"
                         }`}
-                    >
-                      {ev.message}
-                    </span>
+                      >
+                        {formatCr(ev.amountCr)}
+                      </span>
+                    )}
                   </div>
-                  {ev.amountCr !== undefined && (
-                    <span className="ml-3 shrink-0 font-bold tabular-nums text-white">
-                      {formatCr(ev.amountCr)}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
         )}
-      </div>
+      </section>
 
       {/* FLOATING DRAGGABLE ROOM CHAT */}
       <FloatingRoomChat
