@@ -66,7 +66,7 @@ function drawRoundedRect(
 
 export async function generateSquadPoster(
   result: PublicFranchiseResult,
-  auctionId: string,
+  _auctionId: string,
   format: PosterFormat = "portrait"
 ): Promise<{ blob: Blob; dataUrl: string; filename: string }> {
   const { width, height } = POSTER_DIMENSIONS[format];
@@ -201,9 +201,8 @@ export async function generateSquadPoster(
     })),
   ];
 
-  const footerH = format === "landscape" ? 36 : 48;
   const gridTop = kpiY + kpiH + (format === "landscape" ? 16 : 24);
-  const gridBottom = height - pad / 2 - footerH;
+  const gridBottom = height - pad;
   const availH = gridBottom - gridTop;
 
   const cols = format === "landscape" ? 3 : 2;
@@ -212,7 +211,7 @@ export async function generateSquadPoster(
   const rowGap = format === "landscape" ? 6 : 8;
   const colW = (width - pad * 2 - colGap * (cols - 1)) / cols;
   const rowH = Math.min(
-    format === "landscape" ? 36 : 46,
+    format === "landscape" ? 42 : 52,
     Math.floor((availH - rowGap * (rows - 1)) / rows)
   );
 
@@ -224,34 +223,34 @@ export async function generateSquadPoster(
 
     drawRoundedRect(ctx, x, y, colW, rowH, 6);
     ctx.fillStyle = p.isNew
-      ? "rgba(16, 185, 129, 0.10)"
+      ? "rgba(250, 204, 21, 0.14)"
       : "rgba(255, 255, 255, 0.03)";
     ctx.fill();
     ctx.strokeStyle = p.isNew
-      ? "rgba(16, 185, 129, 0.35)"
+      ? "rgba(250, 204, 21, 0.52)"
       : "rgba(255, 255, 255, 0.08)";
-    ctx.lineWidth = 1;
+    ctx.lineWidth = p.isNew ? 1.4 : 1;
     ctx.stroke();
 
     const textY = y + rowH / 2;
     ctx.textBaseline = "middle";
 
-    // NEW / RET pill
-    const badgeW = format === "landscape" ? 34 : 40;
-    ctx.fillStyle = p.isNew ? "#10b981" : "#334155";
+    // BOUGHT (auction purchase) / RET (retained) badge
+    const badgeW = format === "landscape" ? 48 : 56;
+    ctx.fillStyle = p.isNew ? "#facc15" : "#334155";
     drawRoundedRect(ctx, x + 8, textY - 9, badgeW, 18, 4);
     ctx.fill();
-    ctx.fillStyle = p.isNew ? "#022c22" : "#cbd5e1";
-    ctx.font = `800 10px system-ui, sans-serif`;
+    ctx.fillStyle = p.isNew ? "#0f172a" : "#cbd5e1";
+    ctx.font = `800 ${format === "landscape" ? 9 : 10}px system-ui, sans-serif`;
     ctx.textAlign = "center";
-    ctx.fillText(p.isNew ? "BUY" : "RET", x + 8 + badgeW / 2, textY);
+    ctx.fillText(p.isNew ? "BOUGHT" : "RET", x + 8 + badgeW / 2, textY);
 
     // Player Name
     const nameX = x + 8 + badgeW + 10;
-    const maxNameW = colW - (badgeW + 115);
+    const maxNameW = colW - (badgeW + 124);
     ctx.textAlign = "left";
-    ctx.fillStyle = "#ffffff";
-    ctx.font = `700 ${rowH < 34 ? 12 : 14}px system-ui, sans-serif`;
+    ctx.fillStyle = p.isNew ? "#fefce8" : "#e2e8f0";
+    ctx.font = `${p.isNew ? 800 : 700} ${rowH < 34 ? 12 : 14}px system-ui, sans-serif`;
     let displayName = p.name;
     while (ctx.measureText(displayName).width > maxNameW && displayName.length > 4) {
       displayName = displayName.slice(0, -2) + "…";
@@ -260,29 +259,10 @@ export async function generateSquadPoster(
 
     // Role + Price on right
     ctx.textAlign = "right";
-    ctx.fillStyle = p.isNew ? "#34d399" : "#94a3b8";
+    ctx.fillStyle = p.isNew ? "#fde047" : "#94a3b8";
     ctx.font = `800 ${rowH < 34 ? 11 : 13}px system-ui, sans-serif`;
     ctx.fillText(`${p.role} • ${p.price}`, x + colW - 10, textY);
   });
-
-  // Footer
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  ctx.fillStyle = "#64748b";
-  ctx.font = `700 ${format === "landscape" ? 11 : 13}px system-ui, sans-serif`;
-  ctx.fillText(
-    "IPL 2027 AUCTION SIMULATOR • OFFICIAL SQUAD POSTER",
-    pad,
-    height - footerH / 2 - 4
-  );
-
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#94a3b8";
-  ctx.fillText(
-    `/results/${auctionId}/${franchise.shortName}`,
-    width - pad,
-    height - footerH / 2 - 4
-  );
 
   const blob = await new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
