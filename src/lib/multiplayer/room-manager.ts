@@ -15,6 +15,7 @@ import {
 import type { AuctionPlayer, FranchiseRuntimeState } from "../types";
 import { getRoomDatabase, type StoredParticipant, type StoredRoomRecord } from "./room-db";
 import { persistFinalResultsIfCompleted } from "./results-store";
+import { normalizeTeamCode } from "../team-config";
 import type {
   ChatPlayerMention,
   ClientSessionCredentials,
@@ -94,9 +95,53 @@ export class MultiplayerRoomManager {
     const db = getRoomDatabase();
     const stored = db.loadAllRooms();
     for (const room of stored) {
+      let migrated = false;
+      for (const p of room.participants) {
+        if (p.franchiseId) {
+          const norm = normalizeTeamCode(p.franchiseId);
+          if (norm !== p.franchiseId) {
+            p.franchiseId = norm;
+            migrated = true;
+          }
+        }
+      }
+      for (const b of room.bots) {
+        const norm = normalizeTeamCode(b.franchiseId);
+        if (norm !== b.franchiseId) {
+          b.franchiseId = norm;
+          migrated = true;
+        }
+      }
+      if (room.auctionState) {
+        for (const pur of room.auctionState.purchased) {
+          const norm = normalizeTeamCode(pur.soldToTeam);
+          if (norm !== pur.soldToTeam) {
+            pur.soldToTeam = norm;
+            migrated = true;
+          }
+        }
+        const lot = room.auctionState.lot;
+        if (lot.leaderTeamId) {
+          const norm = normalizeTeamCode(lot.leaderTeamId);
+          if (norm !== lot.leaderTeamId) {
+            lot.leaderTeamId = norm;
+            migrated = true;
+          }
+        }
+        if (Array.isArray(lot.withdrawnTeams)) {
+          const normWithdrawn = lot.withdrawnTeams.map(normalizeTeamCode);
+          if (normWithdrawn.some((t, i) => t !== lot.withdrawnTeams[i])) {
+            lot.withdrawnTeams = normWithdrawn;
+            migrated = true;
+          }
+        }
+      }
       // If a room was LIVE when server stopped, pause it safely for recovery
       if (room.status === "LIVE") {
         room.status = "PAUSED";
+        migrated = true;
+      }
+      if (migrated) {
         db.saveRoom(room);
       }
       this.rooms.set(room.roomId, room);

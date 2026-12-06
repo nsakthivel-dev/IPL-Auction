@@ -69,7 +69,7 @@ export function LiveSquadsView({
   );
 
   const [selectedShortName, setSelectedShortName] = useState<string>(
-    () => initialTeamId || results[0]?.franchise.shortName || "CSK"
+    () => initialTeamId || results[0]?.franchise.shortName || "CHE"
   );
 
   const activeResult =

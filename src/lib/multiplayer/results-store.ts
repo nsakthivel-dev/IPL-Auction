@@ -1,5 +1,6 @@
 import { buildFranchiseRuntimeMap, roundCr } from "../auction-engine";
 import { loadIplDataset } from "../data-loader";
+import { normalizeTeamCode, TEAM_BY_CODE } from "../team-config";
 import { getRoomDatabase, type StoredRoomRecord } from "./room-db";
 import type {
   FinalAuctionResultsPayload,
@@ -11,7 +12,10 @@ export function buildFinalAuctionResults(
 ): FinalAuctionResultsPayload {
   const dataset = loadIplDataset();
   const st = room.auctionState;
-  const purchased = st?.purchased ?? [];
+  const purchased = (st?.purchased ?? []).map((p) => ({
+    ...p,
+    soldToTeam: normalizeTeamCode(p.soldToTeam),
+  }));
   const runtimeMap = buildFranchiseRuntimeMap(
     dataset.franchises,
     dataset.retainedPlayers,
@@ -99,7 +103,27 @@ export function getPublicAuctionResults(
 ): FinalAuctionResultsPayload | null {
   const db = getRoomDatabase();
   const cached = db.getAuctionResult(auctionId);
-  if (cached) return cached;
+  if (cached) {
+    const updatedFranchises: Record<string, PublicFranchiseResult> = {};
+    for (const [key, res] of Object.entries(cached.franchises)) {
+      const code = normalizeTeamCode(res.franchise.shortName || key);
+      const cfg = TEAM_BY_CODE[code];
+      updatedFranchises[code] = cfg
+        ? {
+            ...res,
+            franchise: {
+              ...res.franchise,
+              id: cfg.internalId,
+              name: cfg.name,
+              shortName: cfg.code,
+              logoPath: cfg.logoPath,
+              logoDarkPath: cfg.logoPath,
+            },
+          }
+        : res;
+    }
+    return { ...cached, franchises: updatedFranchises };
+  }
 
   // Backfill if a completed room exists in rooms table without an auction_results row yet
   const allRooms = db.loadAllRooms();

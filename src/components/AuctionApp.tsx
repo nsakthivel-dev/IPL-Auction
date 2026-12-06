@@ -18,6 +18,7 @@ import {
   type TransactionAuditEntry,
 } from "@/lib/squad-rules";
 import { CONFIRMED_TEAM_STORAGE_KEY } from "@/lib/stadiums";
+import { normalizeTeamCode } from "@/lib/team-config";
 import type { IplDataset } from "@/lib/data-loader";
 import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import { createInitialLotState } from "@/lib/ai/state-machine";
@@ -47,7 +48,9 @@ export function AuctionApp({
   const router = useRouter();
   const [dataset, setDataset] = useState<IplDataset>(initialData);
   const [activeTab, setActiveTab] = useState<NavTab>("auction");
-  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(initialTeamId);
+  const [selectedTeamId, setSelectedTeamId] = useState<string | null>(
+    initialTeamId ? normalizeTeamCode(initialTeamId) : null
+  );
   const [sessionId, setSessionId] = useState<string>(() => initialSessionId || createNewSoloSessionId());
   const [sessionCreatedAt, setSessionCreatedAt] = useState<number>(() => Date.now());
   const [lotSnapshot, setLotSnapshot] = useState<SoloLotSnapshot | undefined>(undefined);
@@ -69,7 +72,7 @@ export function AuctionApp({
 
   // Initialize a fresh session for mode=new, or restore an explicit sessionId on refresh/resume
   useEffect(() => {
-    let resolved = initialTeamId;
+    let resolved = initialTeamId ? normalizeTeamCode(initialTeamId) : null;
     if (resolved && dataset.franchises.some((f) => f.shortName === resolved)) {
       try {
         window.localStorage.setItem(CONFIRMED_TEAM_STORAGE_KEY, resolved);
@@ -78,9 +81,11 @@ export function AuctionApp({
       }
     } else {
       try {
-        const saved = window.localStorage.getItem(CONFIRMED_TEAM_STORAGE_KEY);
+        const rawSaved = window.localStorage.getItem(CONFIRMED_TEAM_STORAGE_KEY);
+        const saved = rawSaved ? normalizeTeamCode(rawSaved) : null;
         if (saved && dataset.franchises.some((f) => f.shortName === saved)) {
           resolved = saved;
+          window.localStorage.setItem(CONFIRMED_TEAM_STORAGE_KEY, saved);
         }
       } catch {
         // Ignore storage errors

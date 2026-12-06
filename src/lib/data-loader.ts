@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { applyTeamBranding, normalizeTeamCode } from "./team-config";
 import type {
   AssetManifestEntry,
   AuctionPlayer,
@@ -70,10 +71,22 @@ export function loadIplDataset(): IplDataset {
   const players = fs.existsSync(playersPath)
     ? readJson<MasterPlayer[]>(playersPath)
     : [];
-  const franchises = readJson<Franchise[]>(path.join(DATA_DIR, "franchises.json"));
-  const retainedPlayers = readJson<RetainedPlayer[]>(path.join(DATA_DIR, "retained-players.json"));
-  const releasedPlayers = readJson<ReleasedPlayer[]>(path.join(DATA_DIR, "released-players.json"));
-  const tradedPlayers = readJson<TradedPlayer[]>(path.join(DATA_DIR, "traded-players.json"));
+  const franchises = readJson<Franchise[]>(path.join(DATA_DIR, "franchises.json")).map(
+    applyTeamBranding
+  );
+  const retainedPlayers = readJson<RetainedPlayer[]>(
+    path.join(DATA_DIR, "retained-players.json")
+  ).map((p) => ({ ...p, team: normalizeTeamCode(p.team) }));
+  const releasedPlayers = readJson<ReleasedPlayer[]>(
+    path.join(DATA_DIR, "released-players.json")
+  ).map((p) => ({ ...p, releasedFromTeam: normalizeTeamCode(p.releasedFromTeam) }));
+  const tradedPlayers = readJson<TradedPlayer[]>(
+    path.join(DATA_DIR, "traded-players.json")
+  ).map((p) => ({
+    ...p,
+    toTeam: normalizeTeamCode(p.toTeam),
+    fromTeam: p.fromTeam ? normalizeTeamCode(p.fromTeam) : null,
+  }));
   const auctionRegister = readJson<AuctionRegister>(path.join(DATA_DIR, "auction-register.json"));
   const finalAuctionList = readJson<AuctionPlayer[]>(path.join(DATA_DIR, "final-auction-list.json"));
   const playerStatistics = readJson<Record<string, PlayerStatistics>>(path.join(DATA_DIR, "player-statistics.json"));

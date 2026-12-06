@@ -1,4 +1,5 @@
 import type { AuctionFeedItem, AuctionStatePhase, LotMachineState } from "./ai/state-machine";
+import { normalizeTeamCode } from "./team-config";
 
 export const SOLO_ACTIVE_SESSION_ID_KEY = "ipl_2027_solo_active_session_id";
 export const SOLO_SESSION_PREFIX = "ipl_2027_solo_session_";
@@ -108,6 +109,13 @@ export function loadSoloSessionById(sessionId: string): SoloAuctionSession | nul
     const parsed = JSON.parse(raw) as SoloAuctionSession;
     if (!parsed || parsed.sessionId !== sessionId || !Array.isArray(parsed.queueIds)) {
       return null;
+    }
+    parsed.teamId = normalizeTeamCode(parsed.teamId);
+    if (Array.isArray(parsed.purchased)) {
+      parsed.purchased = parsed.purchased.map((p) => ({
+        ...p,
+        teamId: normalizeTeamCode(p.teamId),
+      }));
     }
     return parsed;
   } catch {

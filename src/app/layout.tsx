@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Barlow_Condensed, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+import { MonetagLoader } from "@/components/ads/MonetagLoader";
 
 const barlowCondensed = Barlow_Condensed({
   subsets: ["latin"],
@@ -41,6 +42,7 @@ export default function RootLayout({
     >
       <body className="min-h-screen bg-[#0b0c10] font-sans text-[#f5f2eb] antialiased">
         {children}
+        <MonetagLoader />
       </body>
     </html>
   );

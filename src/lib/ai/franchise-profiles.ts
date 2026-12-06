@@ -77,19 +77,19 @@ export type RivalryCategory =
   | "indianPaceAllRounder";
 
 export const RIVALRY_GROUPS: Record<RivalryCategory, string[]> = {
-  indianFastBowler: ["CSK", "DC", "LSG", "MI", "PBKS", "RR"],
-  overseasFastBowler: ["CSK", "DC", "KKR", "MI"],
-  specialistSpinner: ["DC", "RR", "RCB", "SRH"],
-  overseasFinisher: ["RR", "KKR", "MI"],
-  indianTopOrder: ["DC", "KKR", "LSG"],
-  overseasAttackingOpener: ["SRH"],
-  indianPaceAllRounder: ["MI", "CSK", "PBKS", "LSG"],
+  indianFastBowler: ["CHE", "DEL", "LKO", "MUM", "PUN", "RAJ"],
+  overseasFastBowler: ["CHE", "DEL", "KOL", "MUM"],
+  specialistSpinner: ["DEL", "RAJ", "BLR", "HYD"],
+  overseasFinisher: ["RAJ", "KOL", "MUM"],
+  indianTopOrder: ["DEL", "KOL", "LKO"],
+  overseasAttackingOpener: ["HYD"],
+  indianPaceAllRounder: ["MUM", "CHE", "PUN", "LKO"],
 };
 
 export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfile> = {
-  CSK: {
-    teamId: "CSK",
-    name: "Chennai Super Kings",
+  CHE: {
+    teamId: "CHE",
+    name: "Chennai Thunder",
     archetype: "The Calculated Bowling Hunter",
     personality: ["role-focused", "calculated"],
     spendingApproach: "Patient Bowling-First",
@@ -137,9 +137,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Patient bowling hunter targeting Indian frontline pacers, overseas death bowlers, and pace backups while avoiding wicketkeepers and excess top-order batters.",
   },
 
-  DC: {
-    teamId: "DC",
-    name: "Delhi Capitals",
+  DEL: {
+    teamId: "DEL",
+    name: "Delhi Dynamos",
     archetype: "The Fearless Competitor",
     personality: ["aggressive", "opportunistic", "scarcity-driven"],
     spendingApproach: "High-Pressure Aggressive",
@@ -187,9 +187,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Fearless competitor that enters early, challenges rivals for overseas/Indian pacers, wrist-spinners, and Indian top-order batters while protecting its 9 open slots.",
   },
 
-  GT: {
-    teamId: "GT",
-    name: "Gujarat Titans",
+  GUJ: {
+    teamId: "GUJ",
+    name: "Gujarat Guardians",
     archetype: "The Patient Bargain Hunter",
     personality: ["conservative", "budget-conscious", "opportunistic"],
     spendingApproach: "Strict Value Discipline",
@@ -237,9 +237,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Patient bargain hunter avoiding marquee wars; waits for affordable finishers, versatile domestic depth, and pace backups within strict valuation limits.",
   },
 
-  KKR: {
-    teamId: "KKR",
-    name: "Kolkata Knight Riders",
+  KOL: {
+    teamId: "KOL",
+    name: "Kolkata Eclipse",
     archetype: "The Competitive Disruptor",
     personality: ["aggressive", "opportunistic", "scarcity-driven"],
     spendingApproach: "Bold Disruptive",
@@ -287,9 +287,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Primary disruptive bidder targeting overseas frontline pacers, Indian top-order batters, and overseas specialists while competing aggressively on rival targets.",
   },
 
-  LSG: {
-    teamId: "LSG",
-    name: "Lucknow Super Giants",
+  LKO: {
+    teamId: "LKO",
+    name: "Lucknow Leopards",
     archetype: "The Powerful Budget Competitor",
     personality: ["aggressive", "calculated", "scarcity-driven"],
     spendingApproach: "Financially Assertive",
@@ -337,9 +337,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Financially assertive competitor targeting Indian frontline pacers, Indian middle-order batters, and pace backups while preserving funds for remaining slots.",
   },
 
-  MI: {
-    teamId: "MI",
-    name: "Mumbai Indians",
+  MUM: {
+    teamId: "MUM",
+    name: "Mumbai Phoenix",
     archetype: "The Calculated Predator",
     personality: ["calculated", "role-focused", "scarcity-driven"],
     spendingApproach: "Strategic Bowling Predator",
@@ -387,9 +387,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Calculated predator concentrated on overseas pace specialists, Indian pace depth, and pace all-rounders while applying calculated pressure on rival bowling targets.",
   },
 
-  PBKS: {
-    teamId: "PBKS",
-    name: "Punjab Kings",
+  PUN: {
+    teamId: "PUN",
+    name: "Punjab Panthers",
     archetype: "The Focused Challenger",
     personality: ["role-focused", "calculated", "budget-conscious"],
     spendingApproach: "Requirement-Driven",
@@ -437,9 +437,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Focused challenger prioritizing Indian frontline pacers, a second specialist spinner, and pace backups without sacrificing spinner budget.",
   },
 
-  RR: {
-    teamId: "RR",
-    name: "Rajasthan Royals",
+  RAJ: {
+    teamId: "RAJ",
+    name: "Rajasthan Dunes",
     archetype: "The Tactical Opportunist",
     personality: ["calculated", "role-focused", "opportunistic"],
     spendingApproach: "Tactical Middle & Finishers",
@@ -487,9 +487,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Tactical opportunist targeting overseas middle-order finishers and Indian pace backups while skipping opening-batter and wicketkeeper wars.",
   },
 
-  RCB: {
-    teamId: "RCB",
-    name: "Royal Challengers Bengaluru",
+  BLR: {
+    teamId: "BLR",
+    name: "Bengaluru Vipers",
     archetype: "The Silent Budget Sniper",
     personality: ["conservative", "calculated", "budget-conscious"],
     spendingApproach: "Late-Entry Selective",
@@ -537,9 +537,9 @@ export const FRANCHISE_TACTICAL_PROFILES: Record<string, FranchiseTacticalProfil
       "Silent budget sniper waiting late to strike on Indian specialist spinners and affordable domestic depth within its ₹14.15 Cr purse.",
   },
 
-  SRH: {
-    teamId: "SRH",
-    name: "Sunrisers Hyderabad",
+  HYD: {
+    teamId: "HYD",
+    name: "Hyderabad Falcons",
     archetype: "The High-Risk Attacker",
     personality: ["aggressive", "opportunistic", "scarcity-driven"],
     spendingApproach: "Explosive Attacking",

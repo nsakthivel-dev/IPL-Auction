@@ -301,60 +301,60 @@ export function analyzeFranchiseSquad(
     requirements[key] = makeReq(key, label, status);
   };
 
-  if (teamId === "CSK") {
+  if (teamId === "CHE") {
     setReq("indianFastBowler", "Indian Frontline Pace", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "CRITICAL");
     setReq("overseasDeathBowler", "Overseas Death Bowler", osClosed ? "CLOSED" : auctionAcquired.overseasFastBowlers >= 1 ? "FILLED" : "CRITICAL");
     setReq("finisher", "Lower-Order Finisher", auctionAcquired.anyFinishers >= 1 ? "FILLED" : "MEDIUM");
     setReq("wicketkeeper", "Wicketkeeper", counts.wicketkeepers >= 2 ? "FILLED" : "LOW");
     setReq("specialistSpinner", "Specialist Spinner", "CLOSED");
     setReq("topOrderBatter", "Top-Order Batter", "CLOSED");
-  } else if (teamId === "DC") {
+  } else if (teamId === "DEL") {
     setReq("overseasFastBowler", "Overseas Frontline Pacer", osClosed ? "CLOSED" : auctionAcquired.overseasFastBowlers >= 1 ? "FILLED" : "CRITICAL");
     setReq("specialistSpinner", "Specialist Wrist-Spinner", auctionAcquired.anySpinners >= 1 ? "FILLED" : "CRITICAL");
     setReq("indianFastBowler", "Indian Frontline Pacer", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "HIGH");
     setReq("opener", "Opening Batter", auctionAcquired.indianOpeners + auctionAcquired.overseasOpeners >= 1 ? "FILLED" : "MEDIUM");
     setReq("wicketkeeper", "Wicketkeeper", "CLOSED");
-  } else if (teamId === "GT") {
+  } else if (teamId === "GUJ") {
     setReq("finisher", "Affordable Finisher", auctionAcquired.anyFinishers >= 1 ? "FILLED" : "MEDIUM");
     setReq("indianFastBowler", "Indian Pace Backup", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "LOW");
     setReq("overseasStar", "Overseas Specialist", osClosed ? "CLOSED" : "LOW");
     setReq("wicketkeeper", "Wicketkeeper", "CLOSED");
-  } else if (teamId === "KKR") {
+  } else if (teamId === "KOL") {
     setReq("overseasFastBowler", "Overseas Frontline Pacer", osClosed ? "CLOSED" : auctionAcquired.overseasFastBowlers >= 1 ? "FILLED" : "CRITICAL");
     setReq("indianTopOrder", "Indian Top-Order Batter", auctionAcquired.indianOpeners >= 1 ? "FILLED" : "HIGH");
     setReq("indianFastBowler", "Indian Pace Depth", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "MEDIUM");
     setReq("wicketkeeper", "Backup Wicketkeeper", counts.wicketkeepers >= 2 ? "FILLED" : "MEDIUM");
     setReq("specialistSpinner", "Specialist Spinner", "CLOSED");
-  } else if (teamId === "LSG") {
+  } else if (teamId === "LKO") {
     setReq("indianFastBowler", "Indian Frontline Pacers (x2)", auctionAcquired.indianFastBowlers >= 2 ? "FILLED" : auctionAcquired.indianFastBowlers === 1 ? "HIGH" : "CRITICAL");
     setReq("indianMiddleOrder", "Indian Middle-Order Batter", auctionAcquired.indianMiddleOrder >= 1 ? "FILLED" : "HIGH");
     setReq("specialistSpinner", "Second Quality Spinner", auctionAcquired.anySpinners >= 1 ? "FILLED" : "MEDIUM");
     setReq("overseasTopOrder", "Overseas Top-Order", "CLOSED");
-  } else if (teamId === "MI") {
+  } else if (teamId === "MUM") {
     setReq("overseasFastBowler", "Overseas Pace Specialist", osClosed ? "CLOSED" : auctionAcquired.overseasFastBowlers >= 1 ? "FILLED" : "CRITICAL");
     setReq("indianFastBowler", "Indian Pace Depth", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "CRITICAL");
     setReq("paceAllRounder", "Pace All-Rounder", auctionAcquired.paceAllRounders >= 1 ? "FILLED" : "HIGH");
     setReq("specialistSpinner", "Specialist Spinner", auctionAcquired.anySpinners >= 1 ? "FILLED" : "MEDIUM");
     setReq("wicketkeeper", "Wicketkeeper", "CLOSED");
     setReq("topOrderBatter", "Top-Order Batter", "CLOSED");
-  } else if (teamId === "PBKS") {
+  } else if (teamId === "PUN") {
     setReq("indianFastBowler", "Indian Frontline Pacer", auctionAcquired.indianFastBowlers >= 2 ? "FILLED" : auctionAcquired.indianFastBowlers === 1 ? "MEDIUM" : "CRITICAL");
     setReq("specialistSpinner", "Second Specialist Spinner", auctionAcquired.anySpinners >= 1 ? "FILLED" : "HIGH");
     setReq("paceAllRounder", "Extra All-Rounder", "CLOSED");
     setReq("wicketkeeper", "Wicketkeeper", "CLOSED");
-  } else if (teamId === "RR") {
+  } else if (teamId === "RAJ") {
     setReq("overseasFinisher", "Overseas Middle-Order Finisher", osClosed ? "CLOSED" : auctionAcquired.overseasFinishers >= 1 ? "FILLED" : "CRITICAL");
     setReq("indianFastBowler", "Indian Pace Depth", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "HIGH");
     setReq("specialistSpinner", "Spin Backup", auctionAcquired.anySpinners >= 1 ? "FILLED" : "MEDIUM");
     setReq("opener", "Opening Batter", "CLOSED");
     setReq("wicketkeeper", "Wicketkeeper", "CLOSED");
-  } else if (teamId === "RCB") {
+  } else if (teamId === "BLR") {
     setReq("indianSpinner", "Indian Specialist Spinner", auctionAcquired.indianSpinners >= 1 ? "FILLED" : "MEDIUM");
     setReq("indianFastBowler", "Indian Pace Backup", auctionAcquired.indianFastBowlers >= 1 ? "FILLED" : "MEDIUM");
     setReq("overseasStar", "Overseas Option", osClosed ? "CLOSED" : "LOW");
     setReq("wicketkeeper", "Wicketkeeper", "CLOSED");
     setReq("topOrderBatter", "Top-Order Batter", "CLOSED");
-  } else if (teamId === "SRH") {
+  } else if (teamId === "HYD") {
     setReq("overseasOpener", "Overseas Attacking Opener", osClosed ? "CLOSED" : auctionAcquired.overseasOpeners >= 1 ? "FILLED" : "CRITICAL");
     setReq("specialistSpinner", "Quality Specialist Spinner", auctionAcquired.anySpinners >= 1 ? "FILLED" : "CRITICAL");
     setReq("indianOpenerBackup", "Indian Opening Backup", auctionAcquired.indianOpeners >= 1 ? "FILLED" : auctionAcquired.overseasOpeners >= 1 ? "LOW" : "MEDIUM");
