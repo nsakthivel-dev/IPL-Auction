@@ -28,6 +28,9 @@ export const metadata: Metadata = {
   title: "TATA IPL 2027 Official Auction Simulator",
   description:
     "Authentic IPL 2027 Player Auction Simulator powered by official iplt20.com retention, release, trade, and auction list data.",
+  other: {
+    "google-adsense-account": "ca-pub-9894453140642738",
+  },
 };
 
 export default function RootLayout({
