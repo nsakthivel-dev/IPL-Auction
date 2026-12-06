@@ -4,6 +4,7 @@ import React from "react";
 import { X, ShieldCheck, Globe, Calendar, Award, Users, Info } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 import type { AuctionPlayer, PlayerStatistics, ReleasedPlayer, RetainedPlayer } from "@/lib/types";
+import { PlayerPhotoPlaceholder } from "./ui/PlayerPhotoPlaceholder";
 
 export type InspectablePlayer =
   | { kind: "auction"; data: AuctionPlayer }
@@ -24,8 +25,6 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
   const isReleased = player.kind === "released";
 
   const name = player.data.name;
-  const photoPath = player.data.photoPath || "/assets/players/placeholder.svg";
-  const isOfficialPhoto = !photoPath.endsWith("placeholder.svg");
   const isOverseas = player.data.isOverseas;
   const role = player.data.role;
 
@@ -56,22 +55,11 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
 
         {/* Header */}
         <div className="flex flex-col gap-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-[#0f1a33] to-slate-900 p-6 sm:flex-row sm:items-center">
-          <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-2xl border border-slate-700 bg-slate-900">
-            <img
-              src={photoPath}
-              alt={name}
-              className="h-full w-full object-cover object-top"
-            />
-            <span
-              className={`absolute bottom-1.5 left-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
-                isOfficialPhoto
-                  ? "bg-emerald-500/90 text-slate-950"
-                  : "bg-slate-700/90 text-slate-200"
-              }`}
-            >
-              {isOfficialPhoto ? "Official IPL" : "Placeholder"}
-            </span>
-          </div>
+          <PlayerPhotoPlaceholder
+            name={name}
+            size="lg"
+            className="h-32 w-32 shrink-0 rounded-2xl border border-slate-700"
+          />
 
           <div className="flex-1 space-y-2">
             <div className="flex flex-wrap items-center gap-2">

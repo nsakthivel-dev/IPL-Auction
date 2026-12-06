@@ -4,7 +4,11 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ArrowRight } from "lucide-react";
-import { getMultiplayerSocket, saveRoomSession } from "@/lib/multiplayer/socket-client";
+import {
+  getMultiplayerSocket,
+  loadRoomSessionByCode,
+  saveRoomSession,
+} from "@/lib/multiplayer/socket-client";
 import type { ClientSessionCredentials, PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import { MULTIPLAYER_MODE_BACKGROUND } from "@/lib/stadiums";
 
@@ -66,9 +70,15 @@ export function MultiplayerEntry({ initialCode = "" }: Props) {
     }
     setJoining(true);
     const socket = getMultiplayerSocket();
+    const existing = loadRoomSessionByCode(cleanCode);
     socket.emit(
       "room:join",
-      { roomCode: cleanCode, displayName: cleanName },
+      {
+        roomCode: cleanCode,
+        displayName: cleanName,
+        userId: existing?.userId,
+        sessionToken: existing?.sessionToken,
+      },
       (res: { ok: boolean; error?: string; credentials?: ClientSessionCredentials }) => {
         setJoining(false);
         if (!res?.ok || !res.credentials) {

@@ -225,15 +225,28 @@ export class MultiplayerRoomManager {
   joinRoom(
     roomCode: string,
     displayName: string,
-    existingSession?: { userId?: string; sessionToken?: string }
+    existingSession?: { userId?: string; sessionToken?: string; autoJoin?: boolean }
   ): {
     ok: true;
     credentials: ClientSessionCredentials;
     snapshot: PublicRoomSnapshot;
-  } | { ok: false; error: string } {
-    const room = this.findRoomByCode(roomCode);
+  } | { ok: false; error: string; errorCode?: string } {
+    const normalizedCode = roomCode.trim().toUpperCase();
+    if (!normalizedCode || normalizedCode.length < 4) {
+      return {
+        ok: false,
+        errorCode: "INVALID_CODE",
+        error: "Invalid invitation link. Room code is missing or malformed.",
+      };
+    }
+
+    const room = this.findRoomByCode(normalizedCode);
     if (!room) {
-      return { ok: false, error: "Invalid room code. Room not found." };
+      return {
+        ok: false,
+        errorCode: "ROOM_NOT_FOUND",
+        error: "Room not found. Please check the invitation code.",
+      };
     }
 
     // Reconnection path via valid sessionToken
@@ -262,26 +275,56 @@ export class MultiplayerRoomManager {
     }
 
     if (room.status === "COMPLETED") {
-      return { ok: false, error: "This auction room has already completed." };
+      return {
+        ok: false,
+        errorCode: "ROOM_CLOSED",
+        error: "This auction room is closed and no longer available.",
+      };
+    }
+
+    if (room.participants.length === 0) {
+      return {
+        ok: false,
+        errorCode: "ROOM_CLOSED",
+        error: "This auction room is closed and no longer available.",
+      };
     }
 
     if (room.status !== "WAITING") {
       return {
         ok: false,
-        error: "Auction is already in progress. Only existing participants can reconnect.",
+        errorCode: "ROOM_STARTED",
+        error: "This room is no longer accepting participants because the auction has already started.",
       };
-    }
-
-    const cleanName = displayName.trim().slice(0, 24);
-    if (cleanName.length < 2) {
-      return { ok: false, error: "Display name must be at least 2 characters." };
     }
 
     if (room.participants.length >= room.maxHumans) {
       return {
         ok: false,
+        errorCode: "ROOM_FULL",
         error: `Room is full (${room.maxHumans}/${room.maxHumans} human players).`,
       };
+    }
+
+    let cleanName = displayName.trim().slice(0, 24);
+    if (cleanName.length < 2) {
+      if (existingSession?.autoJoin) {
+        let idx = room.participants.length + 1;
+        while (
+          room.participants.some(
+            (p) => p.displayName.toLowerCase() === `player ${idx}`
+          )
+        ) {
+          idx += 1;
+        }
+        cleanName = `Player ${idx}`;
+      } else {
+        return {
+          ok: false,
+          errorCode: "INVALID_NAME",
+          error: "Display name must be at least 2 characters.",
+        };
+      }
     }
 
     if (
@@ -289,10 +332,24 @@ export class MultiplayerRoomManager {
         (p) => p.displayName.toLowerCase() === cleanName.toLowerCase()
       )
     ) {
-      return {
-        ok: false,
-        error: "A participant with that display name is already in this room.",
-      };
+      if (existingSession?.autoJoin) {
+        let suffix = 2;
+        const base = cleanName.slice(0, 20);
+        while (
+          room.participants.some(
+            (p) => p.displayName.toLowerCase() === `${base} ${suffix}`.toLowerCase()
+          )
+        ) {
+          suffix += 1;
+        }
+        cleanName = `${base} ${suffix}`;
+      } else {
+        return {
+          ok: false,
+          errorCode: "DUPLICATE_NAME",
+          error: "A participant with that display name is already in this room.",
+        };
+      }
     }
 
     const userId = crypto.randomUUID();

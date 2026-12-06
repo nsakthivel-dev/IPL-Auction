@@ -26,6 +26,7 @@ import type { AuctionPlayer } from "@/lib/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
 import { PlayerCareerStatsGrid } from "../PlayerCareerStatsGrid";
 import { SectionFrame, SectionHeader } from "../ui/AuctionPrimitives";
+import { PlayerPhotoPlaceholder } from "../ui/PlayerPhotoPlaceholder";
 import { FloatingRoomChat } from "./FloatingRoomChat";
 import { LotResultOverlay } from "./LotResultOverlay";
 
@@ -103,7 +104,6 @@ export function MultiplayerAuctionFloor({
   onInspectPlayer,
 }: Props) {
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [imgSrc, setImgSrc] = useState<string>("/assets/players/placeholder.svg");
   const [liveCountdownMs, setLiveCountdownMs] = useState<number>(snapshot.countdownMs);
   const prevBidCountRef = useRef<number>(0);
   const prevPhaseRef = useRef<AuctionStatePhase>("READY");
@@ -126,7 +126,6 @@ export function MultiplayerAuctionFloor({
   );
 
   useEffect(() => {
-    setImgSrc(currentPlayer?.photoPath || "/assets/players/placeholder.svg");
     prevBidCountRef.current = 0;
   }, [currentPlayer?.id]);
 
@@ -654,11 +653,10 @@ export function MultiplayerAuctionFloor({
                     title="View full player analytics"
                     className="group relative mx-auto h-56 w-44 cursor-pointer overflow-hidden border border-white/10 bg-[#050811] transition hover:border-amber-400/50 sm:col-span-5 sm:h-full sm:min-h-[210px] sm:w-full"
                   >
-                    <img
-                      src={imgSrc}
-                      onError={() => setImgSrc("/assets/players/placeholder.svg")}
-                      alt={currentPlayer.name}
-                      className="h-full w-full object-contain object-bottom p-1 transition duration-300 group-hover:scale-[1.02]"
+                    <PlayerPhotoPlaceholder
+                      name={currentPlayer.name}
+                      size="lg"
+                      className="h-full w-full transition duration-300 group-hover:scale-[1.02]"
                     />
                   </button>
 
@@ -1109,14 +1107,10 @@ export function MultiplayerAuctionFloor({
                         className="flex w-full items-center justify-between gap-3 px-4 py-2 text-left transition hover:bg-white/[0.03]"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
-                          <img
-                            src={p.photoPath || "/assets/players/placeholder.svg"}
-                            alt={p.name}
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).src =
-                                "/assets/players/placeholder.svg";
-                            }}
-                            className="h-8 w-8 shrink-0 rounded-[2px] border border-white/10 bg-[#040710] object-cover"
+                          <PlayerPhotoPlaceholder
+                            name={p.name}
+                            size="sm"
+                            className="h-8 w-8 shrink-0 rounded-[2px]"
                           />
                           <div className="min-w-0">
                             <div className="truncate text-xs font-bold text-white">
@@ -1237,14 +1231,10 @@ export function MultiplayerAuctionFloor({
                   className="flex items-center justify-between gap-3 bg-[#060a14]/40 px-4 py-2 text-xs"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <img
-                      src={p.photoPath || "/assets/players/placeholder.svg"}
-                      alt={p.name}
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src =
-                          "/assets/players/placeholder.svg";
-                      }}
-                      className="h-8 w-8 shrink-0 rounded-full border border-white/10 bg-[#040710] object-cover"
+                    <PlayerPhotoPlaceholder
+                      name={p.name}
+                      size="sm"
+                      className="h-8 w-8 shrink-0 rounded-full"
                     />
                     <div className="min-w-0">
                       <div className="truncate font-bold text-white">{p.name}</div>

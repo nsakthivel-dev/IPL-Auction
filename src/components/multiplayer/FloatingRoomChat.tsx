@@ -12,6 +12,7 @@ import {
 import type { ChatPlayerMention, RoomChatMessage } from "@/lib/multiplayer/types";
 import type { AuctionPlayer } from "@/lib/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
+import { PlayerPhotoPlaceholder } from "../ui/PlayerPhotoPlaceholder";
 import { ChatEmojiPicker } from "./ChatEmojiPicker";
 import { ChatMessageContent } from "./ChatMessageContent";
 
@@ -434,13 +435,10 @@ export function FloatingRoomChat({
                     : "text-slate-200 hover:bg-white/[0.06]"
                 }`}
               >
-                <img
-                  src={p.photoPath || "/assets/players/placeholder.svg"}
-                  onError={(e) => {
-                    e.currentTarget.src = "/assets/players/placeholder.svg";
-                  }}
-                  alt={p.name}
-                  className="h-7 w-7 shrink-0 border border-white/10 bg-[#050811] object-cover object-top"
+                <PlayerPhotoPlaceholder
+                  name={p.name}
+                  size="sm"
+                  className="h-7 w-7 shrink-0"
                 />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-bold text-white">{p.name}</div>

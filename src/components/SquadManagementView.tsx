@@ -7,6 +7,7 @@ import { analyzeSquad, unifySquad } from "@/lib/squad-analytics";
 import { analyzeFranchiseSquad } from "@/lib/ai/squad-analyzer";
 import { buildFranchisePursePlan } from "@/lib/ai/purse-manager";
 import type { FranchiseRuntimeState, PlayerStatistics } from "@/lib/types";
+import { PlayerPhotoPlaceholder } from "./ui/PlayerPhotoPlaceholder";
 
 interface Props {
   runtimeMap: Record<string, FranchiseRuntimeState>;
@@ -291,10 +292,10 @@ export function SquadManagementView({ runtimeMap, statsMap, initialTeamId }: Pro
                       : "border-slate-800 bg-slate-900/50 hover:border-slate-700"
                   }`}
                 >
-                  <img
-                    src={p.photoPath || "/assets/players/placeholder.svg"}
-                    alt={p.name}
-                    className="h-11 w-11 shrink-0 rounded-lg object-cover object-top bg-slate-800"
+                  <PlayerPhotoPlaceholder
+                    name={p.name}
+                    size="md"
+                    className="h-11 w-11 shrink-0 rounded-lg"
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">

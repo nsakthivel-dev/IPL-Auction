@@ -6,6 +6,7 @@ import { ArrowUpRight, Globe2, Shield, Sparkles } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 import type { PublicFranchiseResult } from "@/lib/multiplayer/types";
 import { MetricTile } from "../ui/AuctionPrimitives";
+import { PlayerPhotoPlaceholder } from "../ui/PlayerPhotoPlaceholder";
 import { SquadShareControls } from "./SquadShareControls";
 
 interface Props {
@@ -17,14 +18,12 @@ interface Props {
   expandedList?: boolean;
 }
 
-function PlayerThumb({ src, name }: { src: string; name: string }) {
-  const [imgSrc, setImgSrc] = useState(src || "/assets/players/placeholder.svg");
+function PlayerThumb({ name }: { src: string; name: string }) {
   return (
-    <img
-      src={imgSrc}
-      alt={name}
-      onError={() => setImgSrc("/assets/players/placeholder.svg")}
-      className="h-7 w-7 shrink-0 rounded-[2px] border border-white/10 bg-[#040710] object-cover"
+    <PlayerPhotoPlaceholder
+      name={name}
+      size="sm"
+      className="h-7 w-7 shrink-0 rounded-[2px]"
     />
   );
 }

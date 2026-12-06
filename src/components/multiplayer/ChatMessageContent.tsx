@@ -4,6 +4,7 @@ import React from "react";
 import type { ChatPlayerMention } from "@/lib/multiplayer/types";
 import type { AuctionPlayer } from "@/lib/types";
 import type { InspectablePlayer } from "../PlayerAnalyticsModal";
+import { PlayerPhotoPlaceholder } from "../ui/PlayerPhotoPlaceholder";
 
 interface Props {
   message: string;
@@ -67,16 +68,11 @@ export function ChatMessageContent({
             }
             className="mx-0.5 inline-flex items-center gap-1 border border-amber-400/40 bg-amber-400/15 px-1.5 py-0.5 text-[11px] font-bold text-amber-300 transition hover:border-amber-300 hover:bg-amber-400/25 disabled:cursor-default disabled:opacity-80"
           >
-            {mention.photoPath && (
-              <img
-                src={mention.photoPath}
-                onError={(e) => {
-                  e.currentTarget.src = "/assets/players/placeholder.svg";
-                }}
-                alt=""
-                className="h-3.5 w-3.5 rounded-full object-cover object-top"
-              />
-            )}
+            <PlayerPhotoPlaceholder
+              name={mention.playerName}
+              size="xs"
+              className="h-3.5 w-3.5 shrink-0"
+            />
             <span>{part}</span>
           </button>
         );

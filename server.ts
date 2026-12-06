@@ -59,9 +59,10 @@ app.prepare().then(() => {
       (
         payload: {
           roomCode: string;
-          displayName: string;
+          displayName?: string;
           userId?: string;
           sessionToken?: string;
+          autoJoin?: boolean;
         },
         ack?: (res: unknown) => void
       ) => {
@@ -71,6 +72,7 @@ app.prepare().then(() => {
           {
             userId: payload?.userId,
             sessionToken: payload?.sessionToken,
+            autoJoin: Boolean(payload?.autoJoin),
           }
         );
         if (res.ok) {

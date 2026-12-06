@@ -18,6 +18,7 @@ import type {
   TradedPlayer,
 } from "@/lib/types";
 import type { InspectablePlayer } from "./PlayerAnalyticsModal";
+import { PlayerPhotoPlaceholder } from "./ui/PlayerPhotoPlaceholder";
 
 interface Props {
   auctionList: AuctionPlayer[];
@@ -609,13 +610,10 @@ export function PlayerPoolView({
                                 <span className="w-7 shrink-0 font-mono text-[11px] tabular-nums text-slate-500">
                                   #{p.srNo}
                                 </span>
-                                <img
-                                  src={p.photoPath || "/assets/players/placeholder.svg"}
-                                  onError={(e) => {
-                                    e.currentTarget.src = "/assets/players/placeholder.svg";
-                                  }}
-                                  alt={p.name}
-                                  className="h-11 w-11 shrink-0 border border-white/10 bg-[#050811] object-cover object-top"
+                                <PlayerPhotoPlaceholder
+                                  name={p.name}
+                                  size="md"
+                                  className="h-11 w-11 shrink-0"
                                 />
                                 <div className="min-w-0">
                                   <div className="truncate text-sm font-bold text-white">
@@ -698,13 +696,10 @@ export function PlayerPoolView({
               className="flex w-full items-center justify-between gap-4 px-5 py-2.5 text-left transition hover:bg-white/[0.03]"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <img
-                  src={p.photoPath || "/assets/players/placeholder.svg"}
-                  onError={(e) => {
-                    e.currentTarget.src = "/assets/players/placeholder.svg";
-                  }}
-                  alt={p.name}
-                  className="h-10 w-10 shrink-0 border border-white/10 bg-[#050811] object-cover object-top"
+                <PlayerPhotoPlaceholder
+                  name={p.name}
+                  size="md"
+                  className="h-10 w-10 shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="truncate text-sm font-bold text-white">{p.name}</div>
@@ -736,13 +731,10 @@ export function PlayerPoolView({
               className="flex w-full items-center justify-between gap-4 px-5 py-2.5 text-left transition hover:bg-white/[0.03]"
             >
               <div className="flex min-w-0 items-center gap-3">
-                <img
-                  src={p.photoPath || "/assets/players/placeholder.svg"}
-                  onError={(e) => {
-                    e.currentTarget.src = "/assets/players/placeholder.svg";
-                  }}
-                  alt={p.name}
-                  className="h-10 w-10 shrink-0 border border-white/10 bg-[#050811] object-cover object-top"
+                <PlayerPhotoPlaceholder
+                  name={p.name}
+                  size="md"
+                  className="h-10 w-10 shrink-0"
                 />
                 <div className="min-w-0">
                   <div className="truncate text-sm font-bold text-white">{p.name}</div>
