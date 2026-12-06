@@ -3,6 +3,7 @@ import { loadIplDataset, type IplDataset } from "../data-loader";
 import { buildFranchiseRuntimeMap, formatCr, getNextBidAmount, roundCr } from "../auction-engine";
 import { buildSetOrderedQueue, getOfficialSetCategory } from "../set-manager";
 import { commitAtomicPurchase, validatePurchase } from "../squad-rules";
+import { runBackgroundAuction } from "../ai/background-auction";
 import { evaluateAllAiFranchises } from "../ai/bidding-engine";
 import { analyzeFranchiseSquad } from "../ai/squad-analyzer";
 import {
@@ -17,6 +18,8 @@ import { persistFinalResultsIfCompleted } from "./results-store";
 import type {
   ChatPlayerMention,
   ClientSessionCredentials,
+  EndAuctionPoll,
+  EndPollVote,
   MultiplayerAuctionState,
   PublicRoomSnapshot,
   RemainingSetPlayer,
@@ -72,10 +75,12 @@ export class MultiplayerRoomManager {
   private roomTimers = new Map<string, NodeJS.Timeout>();
   private pollTimers = new Map<string, NodeJS.Timeout>();
   private activePolls = new Map<string, SkipSetPoll>();
+  private endPollTimers = new Map<string, NodeJS.Timeout>();
+  private endPolls = new Map<string, EndAuctionPoll>();
   private aiCheckCountdown = new Map<string, number>();
   private lastBidAt = new Map<string, number>();
   private processedRequestIds = new Set<string>();
-  private skipInProgress = new Set<string>();
+  private backgroundOpLocks = new Map<string, { operationId: string; statusLabel: string }>();
   private listeners = new Set<RoomBroadcastListener>();
 
   constructor() {
@@ -812,57 +817,327 @@ export class MultiplayerRoomManager {
 
   endAuction(
     roomId: string,
-    hostUserId: string
-  ): { ok: true } | { ok: false; error: string } {
+    userId: string
+  ): { ok: true; poll?: EndAuctionPoll | null; endedImmediately?: boolean } | { ok: false; error: string } {
+    return this.requestEndAuction(roomId, userId);
+  }
+
+  requestEndAuction(
+    roomId: string,
+    userId: string,
+    durationMs = 20000
+  ): { ok: true; poll: EndAuctionPoll | null; endedImmediately?: boolean } | { ok: false; error: string } {
     const room = this.rooms.get(roomId);
     if (!room) return { ok: false, error: "Room not found." };
-    if (room.hostUserId !== hostUserId) {
-      return { ok: false, error: "Only the room host can end the auction." };
-    }
     if (room.status === "COMPLETED") {
       return { ok: false, error: "Auction is already completed." };
     }
     if (room.status === "WAITING") {
       return { ok: false, error: "Auction has not started yet." };
     }
-
-    this.stopTimer(room.roomId);
-    this.stopPollTimer(room.roomId);
-    this.activePolls.delete(room.roomId);
-
-    const st = room.auctionState;
-    if (st) {
-      // Safely cancel any unresolved active lot without fabricating a sale
-      if (!st.lot.resolved) {
-        st.lot = {
-          ...st.lot,
-          phase: "READY",
-          resolved: true,
-          currentBidCr: null,
-          leaderTeamId: null,
-        };
-      }
-      st.currentLotBids = [];
-
-      const purchasedIds = new Set(st.purchased.map((p) => p.id));
-      const unsoldSet = new Set(st.unsoldIds);
-      const skippedSet = new Set(st.skippedIds ?? []);
-      st.notAuctionedIds = st.queueIds.filter(
-        (id) => !purchasedIds.has(id) && !unsoldSet.has(id) && !skippedSet.has(id)
-      );
-      st.countdownMs = 0;
-      st.phaseDurationMs = 0;
+    if (!room.auctionState) {
+      return { ok: false, error: "Auction state is not initialized." };
+    }
+    if (this.backgroundOpLocks.has(roomId)) {
+      return { ok: false, error: "Background auction processing is already in progress." };
     }
 
-    room.status = "COMPLETED";
+    const participant = room.participants.find((p) => p.userId === userId);
+    if (!participant) {
+      return { ok: false, error: "Only human room participants can request to end the auction." };
+    }
+
+    const totalHumans = Math.max(1, room.participants.length);
+
+    // Solo / 1-human room: simulate remaining auction immediately after confirmation
+    if (totalHumans <= 1) {
+      this.stopPollTimer(roomId);
+      this.stopEndPollTimer(roomId);
+      this.activePolls.delete(roomId);
+      this.endPolls.delete(roomId);
+      this.executeEndAuctionWithAi(room);
+      return { ok: true, poll: null, endedImmediately: true };
+    }
+
+    const existing = this.endPolls.get(roomId);
+    if (existing && existing.status === "ACTIVE") {
+      return { ok: false, error: "An End Auction vote is already in progress." };
+    }
+
+    this.stopEndPollTimer(roomId);
+    const now = Date.now();
+    const requiredMajority = Math.floor(totalHumans / 2) + 1;
+    const poll: EndAuctionPoll = {
+      pollId: crypto.randomUUID(),
+      requestedByUserId: participant.userId,
+      requestedByName: participant.displayName,
+      status: "ACTIVE",
+      votes: { [participant.userId]: "END" },
+      endCount: 1,
+      continueCount: 0,
+      remainingVoters: Math.max(0, totalHumans - 1),
+      requiredMajority,
+      totalHumans,
+      remainingMs: durationMs,
+      createdAt: now,
+      expiresAt: now + durationMs,
+      resolvedMessage: null,
+    };
+
+    this.endPolls.set(roomId, poll);
     this.pushSystemChat(
       room,
-      "Auction ended manually by host. All completed transactions have been saved."
+      `${participant.displayName} requested a majority vote to End Auction and simulate remaining players (${poll.endCount}/${poll.requiredMajority} needed).`
     );
-    this.persist(room);
-    persistFinalResultsIfCompleted(room);
+    this.startEndPollTimer(roomId, poll.pollId);
     this.emitRoomUpdate(room);
-    return { ok: true };
+    return { ok: true, poll };
+  }
+
+  castEndVote(
+    roomId: string,
+    userId: string,
+    pollId: string,
+    vote: EndPollVote
+  ): { ok: true; poll: EndAuctionPoll } | { ok: false; error: string } {
+    const room = this.rooms.get(roomId);
+    if (!room) return { ok: false, error: "Room not found." };
+    if ((room.status !== "LIVE" && room.status !== "PAUSED" && room.status !== "STARTING") || !room.auctionState) {
+      return { ok: false, error: "Auction is not active." };
+    }
+    const participant = room.participants.find((p) => p.userId === userId);
+    if (!participant) {
+      return { ok: false, error: "Only human room participants can vote." };
+    }
+    if (vote !== "END" && vote !== "CONTINUE") {
+      return { ok: false, error: "Invalid vote option." };
+    }
+
+    const poll = this.endPolls.get(roomId);
+    if (!poll || poll.pollId !== pollId) {
+      return { ok: false, error: "End Auction poll not found." };
+    }
+    if (poll.status !== "ACTIVE") {
+      return { ok: false, error: "This End Auction vote has already closed." };
+    }
+    if (Date.now() >= poll.expiresAt) {
+      this.expireEndPoll(room, poll);
+      return { ok: false, error: "This End Auction vote has expired." };
+    }
+    if (poll.votes[participant.userId]) {
+      return { ok: false, error: "You have already voted in this End Auction poll." };
+    }
+
+    poll.votes[participant.userId] = vote;
+    const humanIds = new Set(room.participants.map((p) => p.userId));
+    const totalHumans = Math.max(1, humanIds.size);
+    const requiredMajority = Math.floor(totalHumans / 2) + 1;
+    poll.totalHumans = totalHumans;
+    poll.requiredMajority = requiredMajority;
+
+    let endCount = 0;
+    let continueCount = 0;
+    for (const [voterId, v] of Object.entries(poll.votes)) {
+      if (!humanIds.has(voterId)) continue;
+      if (v === "END") endCount += 1;
+      else if (v === "CONTINUE") continueCount += 1;
+    }
+
+    poll.endCount = endCount;
+    poll.continueCount = continueCount;
+    poll.remainingVoters = Math.max(0, totalHumans - (endCount + continueCount));
+
+    if (endCount >= requiredMajority) {
+      poll.status = "APPROVED";
+      poll.remainingMs = 0;
+      poll.resolvedMessage = "END AUCTION APPROVED — COMPLETING AUCTION VIA AI";
+      this.stopEndPollTimer(roomId);
+      this.scheduleEndPollCleanup(roomId, poll.pollId);
+      this.executeEndAuctionWithAi(room);
+      return { ok: true, poll };
+    }
+
+    const totalVoted = endCount + continueCount;
+    if (continueCount >= requiredMajority || totalVoted >= totalHumans) {
+      poll.status = "REJECTED";
+      poll.remainingMs = 0;
+      poll.resolvedMessage = "Majority voted to continue the auction.";
+      this.stopEndPollTimer(roomId);
+      this.scheduleEndPollCleanup(roomId, poll.pollId);
+      this.pushSystemChat(room, "End Auction vote rejected by majority. Auction continues.");
+      this.emitRoomUpdate(room);
+      return { ok: true, poll };
+    }
+
+    this.emitRoomUpdate(room);
+    return { ok: true, poll };
+  }
+
+  private startEndPollTimer(roomId: string, pollId: string) {
+    this.stopEndPollTimer(roomId);
+    const interval = setInterval(() => {
+      const room = this.rooms.get(roomId);
+      const poll = this.endPolls.get(roomId);
+      if (!room || !poll || poll.pollId !== pollId || poll.status !== "ACTIVE") {
+        this.stopEndPollTimer(roomId);
+        return;
+      }
+      const remaining = Math.max(0, poll.expiresAt - Date.now());
+      poll.remainingMs = remaining;
+      if (remaining <= 0) {
+        this.expireEndPoll(room, poll);
+      } else {
+        this.emitRoomUpdate(room);
+      }
+    }, 500);
+    if (typeof interval.unref === "function") interval.unref();
+    this.endPollTimers.set(roomId, interval);
+  }
+
+  private stopEndPollTimer(roomId: string) {
+    const t = this.endPollTimers.get(roomId);
+    if (t) {
+      clearInterval(t);
+      this.endPollTimers.delete(roomId);
+    }
+  }
+
+  private scheduleEndPollCleanup(roomId: string, pollId: string) {
+    const timer = setTimeout(() => {
+      const current = this.endPolls.get(roomId);
+      if (current && current.pollId === pollId && current.status !== "ACTIVE") {
+        this.endPolls.delete(roomId);
+        const room = this.rooms.get(roomId);
+        if (room) this.emitRoomUpdate(room);
+      }
+    }, 6000);
+    if (typeof timer.unref === "function") timer.unref();
+  }
+
+  private expireEndPoll(room: StoredRoomRecord, poll: EndAuctionPoll) {
+    if (poll.status !== "ACTIVE") return;
+    poll.status = "EXPIRED";
+    poll.remainingMs = 0;
+    poll.resolvedMessage = "End Auction vote expired. Auction continues.";
+    this.stopEndPollTimer(room.roomId);
+    this.scheduleEndPollCleanup(room.roomId, poll.pollId);
+    this.pushSystemChat(room, "End Auction vote expired. Auction continues.");
+    this.emitRoomUpdate(room);
+  }
+
+  private executeEndAuctionWithAi(room: StoredRoomRecord) {
+    const st = room.auctionState;
+    if (!st || room.status === "COMPLETED" || this.backgroundOpLocks.has(room.roomId)) return;
+
+    const operationId = crypto.randomUUID();
+    this.backgroundOpLocks.set(room.roomId, {
+      operationId,
+      statusLabel: "COMPLETING AUCTION",
+    });
+
+    try {
+      this.stopTimer(room.roomId);
+      this.stopPollTimer(room.roomId);
+      this.stopEndPollTimer(room.roomId);
+      this.activePolls.delete(room.roomId);
+      this.aiCheckCountdown.set(room.roomId, 0);
+
+      const humanFranchiseIds = new Set(
+        room.participants
+          .map((p) => p.franchiseId)
+          .filter((fid): fid is string => Boolean(fid))
+      );
+
+      const alreadyProcessed = new Set<string>([
+        ...st.purchased.map((p) => p.id),
+        ...st.unsoldIds,
+        ...(st.skippedIds ?? []),
+      ]);
+
+      const playersToProcess: AuctionPlayer[] = [];
+      const seen = new Set<string>();
+      for (let i = st.currentIndex; i < st.queueIds.length; i++) {
+        const pid = st.queueIds[i];
+        if (!pid || seen.has(pid)) continue;
+        const isUnresolvedCurrent =
+          i === st.currentIndex && st.lot.player?.id === pid && !st.lot.resolved;
+        if (!isUnresolvedCurrent && alreadyProcessed.has(pid)) continue;
+        const player = this.playerById.get(pid);
+        if (!player) continue;
+        seen.add(pid);
+        playersToProcess.push(player);
+      }
+
+      const initialLot =
+        st.lot.player && !st.lot.resolved
+          ? {
+              playerId: st.lot.player.id,
+              currentBidCr: st.lot.currentBidCr,
+              leaderTeamId: st.lot.leaderTeamId,
+              withdrawnTeams: new Set<string>([
+                ...st.lot.withdrawnTeams,
+                ...humanFranchiseIds,
+              ]),
+              initialBids: [...(st.currentLotBids ?? [])],
+            }
+          : null;
+
+      const bgResult = runBackgroundAuction({
+        operationId,
+        franchises: this.dataset.franchises,
+        retainedPlayers: this.dataset.retainedPlayers,
+        initialPurchased: st.purchased,
+        playersToProcess,
+        remainingQueueAfterScope: [],
+        excludedTeamIds: humanFranchiseIds,
+        statsMap: this.dataset.playerStatistics,
+        round: st.round,
+        initialLot,
+      });
+
+      st.purchased = bgResult.purchasedPlayers;
+      if (Object.keys(bgResult.bidHistoriesByPlayerId).length > 0) {
+        st.soldBidHistories = {
+          ...(st.soldBidHistories ?? {}),
+          ...bgResult.bidHistoriesByPlayerId,
+        };
+      }
+      const unsoldSet = new Set(st.unsoldIds);
+      for (const u of bgResult.unsoldResults) {
+        if (!unsoldSet.has(u.id)) {
+          unsoldSet.add(u.id);
+          st.unsoldIds.push(u.id);
+        }
+      }
+
+      st.currentLotBids = [];
+      st.currentIndex = st.queueIds.length;
+      st.aiOnlySetNo = null;
+      st.aiOnlySetCode = null;
+      st.aiOnlySetName = null;
+      st.userSkippedTeams = [];
+      st.lot = createInitialLotState(null);
+      st.countdownMs = 0;
+      st.phaseDurationMs = 0;
+
+      const purchasedIds = new Set(st.purchased.map((p) => p.id));
+      const allUnsoldIds = new Set(st.unsoldIds);
+      const skippedSet = new Set(st.skippedIds ?? []);
+      st.notAuctionedIds = st.queueIds.filter(
+        (id) => !purchasedIds.has(id) && !allUnsoldIds.has(id) && !skippedSet.has(id)
+      );
+
+      room.status = "COMPLETED";
+      this.pushSystemChat(
+        room,
+        `Auction completed via AI simulation: ${bgResult.soldResults.length} additional sold, ${bgResult.unsoldResults.length} unsold.`
+      );
+      this.persist(room);
+      persistFinalResultsIfCompleted(room);
+      this.emitRoomUpdate(room);
+    } finally {
+      this.backgroundOpLocks.delete(room.roomId);
+    }
   }
 
   requestSkipSet(
@@ -875,8 +1150,8 @@ export class MultiplayerRoomManager {
     if ((room.status !== "LIVE" && room.status !== "PAUSED") || !room.auctionState) {
       return { ok: false, error: "Skip Set is only available during an active auction." };
     }
-    if (this.skipInProgress.has(roomId)) {
-      return { ok: false, error: "Skip Set is already processing." };
+    if (this.backgroundOpLocks.has(roomId)) {
+      return { ok: false, error: "Background auction processing is already in progress." };
     }
     const participant = room.participants.find((p) => p.userId === userId);
     if (!participant) {
@@ -1204,97 +1479,136 @@ export class MultiplayerRoomManager {
     targetSetName: string
   ) {
     const st = room.auctionState;
-    if (!st || this.skipInProgress.has(room.roomId)) return;
-    this.skipInProgress.add(room.roomId);
+    if (!st || this.backgroundOpLocks.has(room.roomId)) return;
+
+    const operationId = crypto.randomUUID();
+    this.backgroundOpLocks.set(room.roomId, {
+      operationId,
+      statusLabel: "PROCESSING REMAINING SET",
+    });
+
     try {
+      this.aiCheckCountdown.set(room.roomId, 0);
 
-    const humanFranchiseIds = new Set(
-      room.participants
-        .map((p) => p.franchiseId)
-        .filter((fid): fid is string => Boolean(fid))
-    );
-
-    const alreadyProcessed = new Set<string>([
-      ...st.purchased.map((p) => p.id),
-      ...st.unsoldIds,
-      ...(st.skippedIds ?? []),
-    ]);
-
-    let nextSetIdx = -1;
-    let soldInSet = 0;
-    let unsoldInSet = 0;
-
-    for (let i = st.currentIndex; i < st.queueIds.length; i++) {
-      const pid = st.queueIds[i];
-      const player = this.playerById.get(pid);
-      if (!player) continue;
-
-      if (player.setNo !== targetSetNo) {
-        nextSetIdx = i;
-        break;
-      }
-
-      if (alreadyProcessed.has(pid)) continue;
-      alreadyProcessed.add(pid);
-
-      const remainingPool = st.queueIds
-        .slice(i + 1)
-        .map((id) => this.playerById.get(id))
-        .filter((p): p is AuctionPlayer => Boolean(p));
-
-      let initialBid: number | null = null;
-      let initialLeader: string | null = null;
-      let initialBids: Array<{
-        sequence: number;
-        teamId: string;
-        amountCr: number;
-        timestamp: number;
-      }> = [];
-
-      if (
-        i === st.currentIndex &&
-        st.lot.player?.id === player.id &&
-        !st.lot.resolved &&
-        st.lot.leaderTeamId &&
-        !humanFranchiseIds.has(st.lot.leaderTeamId)
-      ) {
-        initialBid = st.lot.currentBidCr;
-        initialLeader = st.lot.leaderTeamId;
-        initialBids = [...(st.currentLotBids ?? [])];
-      }
-
-      const result = this.resolveLotInBackground(
-        room,
-        player,
-        remainingPool,
-        initialBid,
-        initialLeader,
-        initialBids,
-        humanFranchiseIds,
-        humanFranchiseIds
+      const humanFranchiseIds = new Set(
+        room.participants
+          .map((p) => p.franchiseId)
+          .filter((fid): fid is string => Boolean(fid))
       );
-      if (result.outcome === "SOLD") soldInSet++;
-      else unsoldInSet++;
-    }
 
-    st.aiOnlySetNo = null;
-    st.aiOnlySetCode = null;
-    st.aiOnlySetName = null;
-    st.userSkippedTeams = [];
+      const alreadyProcessed = new Set<string>([
+        ...st.purchased.map((p) => p.id),
+        ...st.unsoldIds,
+        ...(st.skippedIds ?? []),
+      ]);
 
-    this.pushSystemChat(
-      room,
-      `SET ${targetSetNo} (${targetSetCode} • ${targetSetName}) skipped — AI processed ${soldInSet} sold, ${unsoldInSet} unsold.`
-    );
+      let nextSetIdx = -1;
+      const setPlayersToProcess: AuctionPlayer[] = [];
+      const seenSetIds = new Set<string>();
 
-    if (nextSetIdx !== -1) {
-      st.currentIndex = nextSetIdx - 1;
-    } else {
-      st.currentIndex = st.queueIds.length - 1;
-    }
-    this.advanceToNextLot(room);
+      for (let i = st.currentIndex; i < st.queueIds.length; i++) {
+        const pid = st.queueIds[i];
+        const player = this.playerById.get(pid);
+        if (!player) continue;
+
+        if (player.setNo !== targetSetNo) {
+          nextSetIdx = i;
+          break;
+        }
+
+        const isUnresolvedCurrent =
+          i === st.currentIndex && st.lot.player?.id === pid && !st.lot.resolved;
+        if (!isUnresolvedCurrent && alreadyProcessed.has(pid)) continue;
+        if (seenSetIds.has(pid)) continue;
+        seenSetIds.add(pid);
+        setPlayersToProcess.push(player);
+      }
+
+      const remainingAfterSet: AuctionPlayer[] = [];
+      if (nextSetIdx !== -1) {
+        for (let i = nextSetIdx; i < st.queueIds.length; i++) {
+          const p = this.playerById.get(st.queueIds[i]);
+          if (p) remainingAfterSet.push(p);
+        }
+      }
+
+      const initialLot =
+        st.lot.player &&
+        st.lot.player.setNo === targetSetNo &&
+        !st.lot.resolved
+          ? {
+              playerId: st.lot.player.id,
+              currentBidCr: st.lot.currentBidCr,
+              leaderTeamId: st.lot.leaderTeamId,
+              withdrawnTeams: new Set<string>([
+                ...st.lot.withdrawnTeams,
+                ...humanFranchiseIds,
+              ]),
+              initialBids: [...(st.currentLotBids ?? [])],
+            }
+          : null;
+
+      const bgResult = runBackgroundAuction({
+        operationId,
+        franchises: this.dataset.franchises,
+        retainedPlayers: this.dataset.retainedPlayers,
+        initialPurchased: st.purchased,
+        playersToProcess: setPlayersToProcess,
+        remainingQueueAfterScope: remainingAfterSet,
+        excludedTeamIds: humanFranchiseIds,
+        statsMap: this.dataset.playerStatistics,
+        round: st.round,
+        initialLot,
+      });
+
+      st.purchased = bgResult.purchasedPlayers;
+      if (Object.keys(bgResult.bidHistoriesByPlayerId).length > 0) {
+        st.soldBidHistories = {
+          ...(st.soldBidHistories ?? {}),
+          ...bgResult.bidHistoriesByPlayerId,
+        };
+      }
+
+      const unsoldSet = new Set(st.unsoldIds);
+      for (const u of bgResult.unsoldResults) {
+        if (!unsoldSet.has(u.id)) {
+          unsoldSet.add(u.id);
+          st.unsoldIds.push(u.id);
+        }
+      }
+
+      for (const s of bgResult.soldResults) {
+        st.feed = [
+          {
+            id: crypto.randomUUID(),
+            type: "SOLD",
+            teamId: s.teamId,
+            amountCr: s.priceCr,
+            message: `Player sold to ${s.teamId} for ${formatCr(s.priceCr)}.`,
+            timestamp: Date.now(),
+          },
+          ...st.feed.slice(0, 79),
+        ];
+      }
+
+      st.aiOnlySetNo = null;
+      st.aiOnlySetCode = null;
+      st.aiOnlySetName = null;
+      st.userSkippedTeams = [];
+
+      this.pushSystemChat(
+        room,
+        `SET ${targetSetNo} (${targetSetCode} • ${targetSetName}) skipped — AI processed ${bgResult.soldResults.length} sold, ${bgResult.unsoldResults.length} unsold.`
+      );
+
+      if (nextSetIdx !== -1) {
+        st.currentIndex = nextSetIdx - 1;
+      } else {
+        st.currentIndex = st.queueIds.length - 1;
+      }
+      this.advanceToNextLot(room);
     } finally {
-      this.skipInProgress.delete(room.roomId);
+      this.backgroundOpLocks.delete(room.roomId);
     }
   }
 
@@ -1313,6 +1627,10 @@ export class MultiplayerRoomManager {
     const participant = room.participants.find((p) => p.userId === userId);
     if (!participant || !participant.franchiseId) {
       return { ok: false, error: "No franchise assigned." };
+    }
+
+    if (this.backgroundOpLocks.has(roomId)) {
+      return { ok: false, error: "Background auction processing is in progress." };
     }
 
     const teamId = participant.franchiseId;
@@ -1344,47 +1662,119 @@ export class MultiplayerRoomManager {
     const nextReasons = { ...st.lot.withdrawnReasons, [teamId]: "Skipped" };
     st.userSkippedTeams = Array.from(new Set([...(st.userSkippedTeams ?? []), teamId]));
 
-    // Only human participants (with assigned franchises) count toward unanimous skip; bots never count.
+    // Only human participants (with assigned franchises) count toward unanimous withdrawal; bots never count.
     const activeHumans = room.participants.filter((p) => Boolean(p.franchiseId));
+    const humanFranchiseIds = new Set(
+      activeHumans.map((p) => p.franchiseId!).filter(Boolean)
+    );
     const allHumansSkipped =
       activeHumans.length > 0 &&
       activeHumans.every((p) => st.userSkippedTeams!.includes(p.franchiseId!));
 
     if (allHumansSkipped) {
-      st.skippedIds = st.skippedIds?.includes(player.id)
-        ? st.skippedIds
-        : [...(st.skippedIds ?? []), player.id];
-      st.lot = {
-        ...st.lot,
-        phase: "SKIPPED",
-        resolved: true,
-        currentBidCr: null,
-        leaderTeamId: null,
-        teamBids: {},
-        bidCount: 0,
-        withdrawnTeams: nextWithdrawn,
-        withdrawnReasons: nextReasons,
-      };
-      st.currentLotBids = [];
-      st.countdownMs = 1500;
-      st.phaseDurationMs = 1500;
-      this.aiCheckCountdown.set(room.roomId, 0);
-      st.feed = [
-        {
-          id: crypto.randomUUID(),
-          type: "SKIPPED",
-          message: `${player.name} skipped by unanimous decision.`,
-          timestamp: Date.now(),
-        },
-        ...st.feed.slice(0, 79),
-      ];
-      this.pushSystemChat(
-        room,
-        `SKIPPED: ${player.name} (${activeHumans.length}/${activeHumans.length} humans skipped)`
-      );
-      this.persist(room);
-      this.emitRoomUpdate(room);
-      return { ok: true };
+      const operationId = crypto.randomUUID();
+      this.backgroundOpLocks.set(room.roomId, {
+        operationId,
+        statusLabel: "AI AUCTION IN PROGRESS",
+      });
+      try {
+        this.aiCheckCountdown.set(room.roomId, 0);
+
+        const remainingPool = st.queueIds
+          .slice(st.currentIndex + 1)
+          .map((id) => this.playerById.get(id))
+          .filter((p): p is AuctionPlayer => Boolean(p));
+
+        const bgResult = runBackgroundAuction({
+          operationId,
+          franchises: this.dataset.franchises,
+          retainedPlayers: this.dataset.retainedPlayers,
+          initialPurchased: st.purchased,
+          playersToProcess: [player],
+          remainingQueueAfterScope: remainingPool,
+          excludedTeamIds: humanFranchiseIds,
+          statsMap: this.dataset.playerStatistics,
+          round: st.round,
+          initialLot: {
+            playerId: player.id,
+            currentBidCr: st.lot.currentBidCr,
+            leaderTeamId: st.lot.leaderTeamId,
+            withdrawnTeams: new Set<string>([
+              ...nextWithdrawn,
+              ...humanFranchiseIds,
+            ]),
+            initialBids: [...(st.currentLotBids ?? [])],
+          },
+        });
+
+        const sold = bgResult.soldResults[0];
+        if (sold) {
+          st.purchased = bgResult.purchasedPlayers;
+          st.soldBidHistories = {
+            ...(st.soldBidHistories ?? {}),
+            [player.id]: sold.lotBids,
+          };
+          st.currentLotBids = sold.lotBids;
+          st.lot = {
+            ...st.lot,
+            phase: "SOLD",
+            resolved: true,
+            currentBidCr: sold.priceCr,
+            leaderTeamId: sold.teamId,
+            bidCount: sold.lotBids.length,
+            withdrawnTeams: nextWithdrawn,
+            withdrawnReasons: nextReasons,
+          };
+          st.feed = [
+            {
+              id: crypto.randomUUID(),
+              type: "SOLD",
+              teamId: sold.teamId,
+              amountCr: sold.priceCr,
+              message: `Player sold to ${sold.teamId} for ${formatCr(sold.priceCr)}.`,
+              timestamp: Date.now(),
+            },
+            ...st.feed.slice(0, 79),
+          ];
+          this.pushSystemChat(
+            room,
+            `SOLD: ${player.name} → ${sold.teamId} for ${formatCr(sold.priceCr)}`
+          );
+        } else {
+          if (!st.unsoldIds.includes(player.id)) {
+            st.unsoldIds = [...st.unsoldIds, player.id];
+          }
+          st.currentLotBids = [];
+          st.lot = {
+            ...st.lot,
+            phase: "UNSOLD",
+            resolved: true,
+            currentBidCr: null,
+            leaderTeamId: null,
+            bidCount: 0,
+            withdrawnTeams: nextWithdrawn,
+            withdrawnReasons: nextReasons,
+          };
+          st.feed = [
+            {
+              id: crypto.randomUUID(),
+              type: "UNSOLD",
+              message: `${player.name} goes UNSOLD.`,
+              timestamp: Date.now(),
+            },
+            ...st.feed.slice(0, 79),
+          ];
+          this.pushSystemChat(room, `UNSOLD: ${player.name} (no AI franchise bid)`);
+        }
+
+        st.countdownMs = 1500;
+        st.phaseDurationMs = 1500;
+        this.persist(room);
+        this.emitRoomUpdate(room);
+        return { ok: true };
+      } finally {
+        this.backgroundOpLocks.delete(room.roomId);
+      }
     }
 
     st.lot = {
@@ -1653,6 +2043,9 @@ export class MultiplayerRoomManager {
   }
 
   private tickRoom(roomId: string) {
+    if (this.backgroundOpLocks.has(roomId)) {
+      return;
+    }
     const room = this.rooms.get(roomId);
     if (!room || room.status !== "LIVE" || !room.auctionState) {
       this.stopTimer(roomId);
@@ -2109,7 +2502,9 @@ export class MultiplayerRoomManager {
     // All done!
     this.stopTimer(room.roomId);
     this.stopPollTimer(room.roomId);
+    this.stopEndPollTimer(room.roomId);
     this.activePolls.delete(room.roomId);
+    this.endPolls.delete(room.roomId);
     room.status = "COMPLETED";
     this.pushSystemChat(room, "IPL 2027 Multiplayer Auction Completed!");
     this.persist(room);
@@ -2232,6 +2627,8 @@ export class MultiplayerRoomManager {
       aiOnlySetName: st?.aiOnlySetName ?? null,
       userSkippedTeams: st?.userSkippedTeams ?? [],
       skipPoll: this.activePolls.get(room.roomId) ?? null,
+      endPoll: this.endPolls.get(room.roomId) ?? null,
+      backgroundProcessingStatus: this.backgroundOpLocks.get(room.roomId)?.statusLabel ?? null,
       feed: st?.feed ?? [],
       canStart: readiness.canStart,
       startBlockedReason: readiness.reason,

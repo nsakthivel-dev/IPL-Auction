@@ -233,6 +233,29 @@ app.prepare().then(() => {
       ack?.(manager.endAuction(auth.roomId, auth.userId));
     });
 
+    socket.on("room:end_poll_request", (ack?: (res: unknown) => void) => {
+      const auth = requireAuth();
+      if (!auth) {
+        ack?.({ ok: false, error: "Unauthorized." });
+        return;
+      }
+      ack?.(manager.requestEndAuction(auth.roomId, auth.userId));
+    });
+
+    socket.on(
+      "room:end_poll_vote",
+      (payload: { pollId: string; vote: "END" | "CONTINUE" }, ack?: (res: unknown) => void) => {
+        const auth = requireAuth();
+        if (!auth) {
+          ack?.({ ok: false, error: "Unauthorized." });
+          return;
+        }
+        ack?.(
+          manager.castEndVote(auth.roomId, auth.userId, payload?.pollId || "", payload?.vote)
+        );
+      }
+    );
+
     socket.on("room:skip_poll_request", (ack?: (res: unknown) => void) => {
       const auth = requireAuth();
       if (!auth) {

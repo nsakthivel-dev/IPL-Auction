@@ -391,6 +391,7 @@ export function MultiplayerRoomClient({
             onPause={() => emitAction("room:pause")}
             onResume={() => emitAction("room:resume")}
             onEndAuction={() => emitAction("room:end_auction")}
+            onVoteEndAuction={(pollId, vote) => emitAction("room:end_poll_vote", { pollId, vote })}
             onRequestSkipSet={() => emitAction("room:skip_poll_request")}
             onVoteSkipSet={(pollId, vote) => emitAction("room:skip_poll_vote", { pollId, vote })}
             onSendChat={(message, mentions) => emitAction("room:chat", { message, mentions })}

@@ -21,6 +21,7 @@ import { CONFIRMED_TEAM_STORAGE_KEY } from "@/lib/stadiums";
 import type { IplDataset } from "@/lib/data-loader";
 import type { PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import { createInitialLotState } from "@/lib/ai/state-machine";
+import { runBackgroundAuction } from "@/lib/ai/background-auction";
 import type { AuctionPlayer, PurchasedPlayer } from "@/lib/types";
 import { AuctionFloor } from "./AuctionFloor";
 import { LiveSquadsView } from "./LiveSquadsView";
@@ -343,6 +344,93 @@ export function AuctionApp({
     setUnsoldPool([]);
     setCurrentIndex(0);
   }, [unsoldPool]);
+
+  const handleEndAuctionWithAi = useCallback(() => {
+    if (!selectedTeamId) {
+      setAuctionEnded(true);
+      return;
+    }
+
+    const alreadySoldIds = new Set(purchasedPlayers.map((p) => p.id));
+    const alreadyUnsoldIds = new Set(unsoldPool.map((p) => p.id));
+    const currentUnresolvedId =
+      lotSnapshot && !lotSnapshot.lot.resolved ? lotSnapshot.lot.player?.id ?? null : null;
+
+    const playersToProcess = auctionQueue
+      .slice(currentIndex)
+      .filter(
+        (p) =>
+          p.id === currentUnresolvedId ||
+          (!alreadySoldIds.has(p.id) && !alreadyUnsoldIds.has(p.id))
+      );
+
+    if (playersToProcess.length > 0) {
+      const bgResult = runBackgroundAuction({
+        operationId: crypto.randomUUID(),
+        franchises: dataset.franchises,
+        retainedPlayers: dataset.retainedPlayers,
+        initialPurchased: purchasedPlayers,
+        playersToProcess,
+        remainingQueueAfterScope: [],
+        excludedTeamIds: new Set([selectedTeamId]),
+        statsMap: dataset.playerStatistics,
+        round,
+        initialLot:
+          lotSnapshot && lotSnapshot.lot.player && !lotSnapshot.lot.resolved
+            ? {
+                playerId: lotSnapshot.lot.player.id,
+                currentBidCr: lotSnapshot.lot.currentBidCr,
+                leaderTeamId: lotSnapshot.lot.leaderTeamId,
+                withdrawnTeams: new Set([
+                  ...lotSnapshot.lot.withdrawnTeams,
+                  selectedTeamId,
+                ]),
+                initialBids: [],
+              }
+            : null,
+      });
+
+      if (bgResult.soldResults.length > 0) {
+        setPurchasedPlayers(bgResult.purchasedPlayers);
+        const entries: TransactionAuditEntry[] = bgResult.soldResults.map((s) => ({
+          id: crypto.randomUUID(),
+          timestamp: Date.now(),
+          playerId: s.player.id,
+          playerName: s.player.name,
+          teamId: s.teamId,
+          amountCr: s.priceCr,
+          isOverseas: s.player.isOverseas,
+          status: "CONFIRMED",
+        }));
+        setTxAuditLog((log) => [...entries.reverse(), ...log]);
+      }
+
+      if (bgResult.unsoldResults.length > 0) {
+        setUnsoldPool((prev) => {
+          const existing = new Set(prev.map((u) => u.id));
+          const additions = bgResult.unsoldResults
+            .filter((u) => !existing.has(u.id))
+            .map((u) => ({ ...u, status: "unsold" as const }));
+          return [...prev, ...additions];
+        });
+      }
+    }
+
+    setCurrentIndex(auctionQueue.length);
+    setLotSnapshot(undefined);
+    setAuctionEnded(true);
+  }, [
+    selectedTeamId,
+    purchasedPlayers,
+    unsoldPool,
+    lotSnapshot,
+    auctionQueue,
+    currentIndex,
+    dataset.franchises,
+    dataset.retainedPlayers,
+    dataset.playerStatistics,
+    round,
+  ]);
 
   const handleResetAuction = useCallback(() => {
     const nextSessionId = createNewSoloSessionId();
@@ -673,7 +761,7 @@ export function AuctionApp({
             onBatchResolve={handleBatchResolve}
             onStartAcceleratedRound={handleStartAcceleratedRound}
             onResetAuction={handleResetAuction}
-            onEndAuction={() => setAuctionEnded(true)}
+            onEndAuction={handleEndAuctionWithAi}
             onInspectPlayer={setInspectedPlayer}
           />
         ) : activeTab === "squad" ? (

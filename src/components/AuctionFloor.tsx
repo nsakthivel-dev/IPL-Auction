@@ -10,8 +10,8 @@ import {
 import { validatePurchase } from "@/lib/squad-rules";
 import {
   evaluateAllAiFranchises,
-  simulateIntelligentPlayerAuction,
 } from "@/lib/ai/bidding-engine";
+import { runBackgroundAuction } from "@/lib/ai/background-auction";
 import { analyzeFranchiseSquad } from "@/lib/ai/squad-analyzer";
 import { playBidSound, playGavelSound } from "@/lib/ai/sound";
 import {
@@ -606,48 +606,43 @@ export function AuctionFloor({
       return;
     }
 
-    const withdrawn = new Set<string>([...lot.withdrawnTeams, userTeamId]);
-    let currentBid = lot.currentBidCr;
-    let leader = lot.leaderTeamId;
-    const teamBids = { ...lot.teamBids };
-    let bidCount = lot.bidCount;
-    const nextBids = [...currentLotBids];
+    const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
+    const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
+    const withdrawnWithUser = new Set<string>([...lot.withdrawnTeams, userTeamId]);
 
-    for (let step = 0; step < 75; step++) {
-      const res = evaluateAllAiFranchises(
-        runtimeMap,
-        userTeamId,
-        currentPlayer,
-        remainingPool,
-        currentBid,
-        leader,
-        withdrawn,
-        statsMap,
-        analysesCache
-      );
-      for (const w of res.newlyWithdrawn) {
-        withdrawn.add(w.teamId);
-      }
-      if (!res.winningBid) break;
-      currentBid = res.winningBid.amountCr;
-      leader = res.winningBid.teamId;
-      teamBids[leader] = currentBid;
-      bidCount += 1;
-      nextBids.push({
-        sequence: nextBids.length + 1,
-        teamId: leader,
-        amountCr: currentBid,
-        timestamp: Date.now(),
-      });
+    const bgResult = runBackgroundAuction({
+      operationId: crypto.randomUUID(),
+      franchises: baseFranchises,
+      retainedPlayers: baseRetained,
+      initialPurchased: purchasedPlayers,
+      playersToProcess: [currentPlayer],
+      remainingQueueAfterScope: remainingPool,
+      excludedTeamIds: new Set([userTeamId]),
+      statsMap: statsMap,
+      round,
+      initialLot: {
+        playerId: currentPlayer.id,
+        currentBidCr: lot.currentBidCr,
+        leaderTeamId: lot.leaderTeamId,
+        withdrawnTeams: withdrawnWithUser,
+        initialBids: [...currentLotBids],
+      },
+    });
+
+    const sold = bgResult.soldResults[0];
+    const nextBids = sold ? sold.lotBids : [...currentLotBids];
+    const teamBids = { ...lot.teamBids };
+    for (const b of nextBids) {
+      teamBids[b.teamId] = Math.max(teamBids[b.teamId] ?? 0, b.amountCr);
     }
 
     const resolvedLot: LotMachineState = {
       ...lot,
-      currentBidCr: currentBid,
-      leaderTeamId: leader,
+      currentBidCr: sold ? sold.priceCr : null,
+      leaderTeamId: sold ? sold.teamId : null,
       teamBids,
-      bidCount,
-      withdrawnTeams: Array.from(withdrawn),
+      bidCount: nextBids.length,
+      withdrawnTeams: Array.from(withdrawnWithUser),
       withdrawnReasons: { ...lot.withdrawnReasons, [userTeamId]: "Skipped" },
     };
     finalizeLot(resolvedLot, nextBids);
@@ -663,40 +658,38 @@ export function AuctionFloor({
     if (count === 0) return;
 
     const slice = auctionQueue.slice(currentIndex, currentIndex + count);
+    const remainingAfterSet = auctionQueue.slice(currentIndex + count);
     const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
     const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
-    let runningPurchased = [...purchasedPlayers];
-    let simMap = buildFranchiseRuntimeMap(baseFranchises, baseRetained, runningPurchased);
 
-    const soldBatch: Array<{ player: AuctionPlayer; teamId: string; priceCr: number }> = [];
-    const unsoldBatch: AuctionPlayer[] = [];
+    const bgResult = runBackgroundAuction({
+      operationId: crypto.randomUUID(),
+      franchises: baseFranchises,
+      retainedPlayers: baseRetained,
+      initialPurchased: purchasedPlayers,
+      playersToProcess: slice,
+      remainingQueueAfterScope: remainingAfterSet,
+      excludedTeamIds: new Set([userTeamId]),
+      statsMap,
+      round,
+      initialLot:
+        !lot.resolved && lot.player
+          ? {
+              playerId: lot.player.id,
+              currentBidCr: lot.currentBidCr,
+              leaderTeamId: lot.leaderTeamId,
+              withdrawnTeams: new Set([...lot.withdrawnTeams, userTeamId]),
+              initialBids: [...currentLotBids],
+            }
+          : null,
+    });
 
-    for (let idx = 0; idx < slice.length; idx++) {
-      const p = slice[idx];
-      const rem = auctionQueue.slice(currentIndex + idx + 1);
-      const res = simulateIntelligentPlayerAuction(simMap, userTeamId, p, rem, statsMap);
-      if (res.soldToTeam && res.soldPriceCr !== null) {
-        const check = validatePurchase(simMap[res.soldToTeam], p, res.soldPriceCr);
-        if (check.allowed) {
-          soldBatch.push({ player: p, teamId: res.soldToTeam, priceCr: res.soldPriceCr });
-          runningPurchased = [
-            {
-              ...p,
-              status: "sold",
-              soldToTeam: res.soldToTeam,
-              soldPriceCr: res.soldPriceCr,
-              round,
-            },
-            ...runningPurchased,
-          ];
-          simMap = buildFranchiseRuntimeMap(baseFranchises, baseRetained, runningPurchased);
-          continue;
-        }
-      }
-      unsoldBatch.push(p);
-    }
-
-    onBatchResolve(soldBatch, unsoldBatch);
+    const soldBatch = bgResult.soldResults.map((s) => ({
+      player: s.player,
+      teamId: s.teamId,
+      priceCr: s.priceCr,
+    }));
+    onBatchResolve(soldBatch, bgResult.unsoldResults);
   };
 
   const remainingSetPlayers: RemainingSetPlayer[] = useMemo(() => {

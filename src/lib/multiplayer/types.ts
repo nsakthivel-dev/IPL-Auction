@@ -76,6 +76,25 @@ export interface SkipSetPoll {
   resolvedMessage: string | null;
 }
 
+export type EndPollVote = "END" | "CONTINUE";
+
+export interface EndAuctionPoll {
+  pollId: string;
+  requestedByUserId: string;
+  requestedByName: string;
+  status: SkipPollStatus;
+  requiredMajority: number;
+  totalHumans: number;
+  votes: Record<string, EndPollVote>;
+  endCount: number;
+  continueCount: number;
+  remainingVoters: number;
+  createdAt: number;
+  expiresAt: number;
+  remainingMs: number;
+  resolvedMessage: string | null;
+}
+
 export interface SoldPlayerBidEntry {
   sequence: number;
   teamId: string;
@@ -151,6 +170,8 @@ export interface PublicRoomSnapshot {
   aiOnlySetName: string | null;
   userSkippedTeams: string[];
   skipPoll: SkipSetPoll | null;
+  endPoll?: EndAuctionPoll | null;
+  backgroundProcessingStatus?: string | null;
   feed: AuctionFeedItem[];
   canStart: boolean;
   startBlockedReason: string | null;

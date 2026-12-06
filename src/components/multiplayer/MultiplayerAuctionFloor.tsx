@@ -43,6 +43,7 @@ interface Props {
   onPause: () => void;
   onResume: () => void;
   onEndAuction: () => void;
+  onVoteEndAuction?: (pollId: string, vote: "END" | "CONTINUE") => void;
   onRequestSkipSet: () => void;
   onVoteSkipSet: (pollId: string, vote: "SKIP" | "CONTINUE") => void;
   onSendChat: (message: string, mentions?: ChatPlayerMention[]) => void;
@@ -95,6 +96,7 @@ export function MultiplayerAuctionFloor({
   onPause,
   onResume,
   onEndAuction,
+  onVoteEndAuction,
   onRequestSkipSet,
   onVoteSkipSet,
   onSendChat,
@@ -218,6 +220,18 @@ export function MultiplayerAuctionFloor({
     : [];
   const myPollVote = poll ? poll.votes[currentUserId] ?? null : null;
 
+  const endPoll = snapshot.endPoll ?? null;
+  const endPollYesCount = endPoll
+    ? Object.entries(endPoll.votes).filter(([uid, v]) => humanIds.has(uid) && v === "END").length
+    : 0;
+  const endPollContinueCount = endPoll
+    ? Object.entries(endPoll.votes).filter(([uid, v]) => humanIds.has(uid) && v === "CONTINUE").length
+    : 0;
+  const endPollRemainingVoters = endPoll
+    ? snapshot.participants.filter((p) => !endPoll.votes[p.userId])
+    : [];
+  const myEndVote = endPoll ? endPoll.votes[currentUserId] ?? null : null;
+
   const humanParticipants = snapshot.participants.filter((p) => Boolean(p.franchiseId));
   const totalHumans = humanParticipants.length;
   const humanSkippedCount = humanParticipants.filter((p) =>
@@ -330,17 +344,24 @@ export function MultiplayerAuctionFloor({
                       </>
                     )}
                   </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowEndConfirm(true)}
-                    className="inline-flex items-center gap-1 border border-rose-500/60 bg-rose-600/20 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-rose-200 transition hover:bg-rose-600/35"
-                    title="End this auction and generate final squad results"
-                  >
-                    <XCircle className="h-3 w-3" />
-                    End Auction
-                  </button>
                 </>
+              )}
+
+              {(isHost || (!isSoloMode && Boolean(me))) && (
+                <button
+                  type="button"
+                  onClick={() => setShowEndConfirm(true)}
+                  disabled={endPoll?.status === "ACTIVE"}
+                  className="inline-flex items-center gap-1 border border-rose-500/60 bg-rose-600/20 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-rose-200 transition hover:bg-rose-600/35 disabled:cursor-not-allowed disabled:opacity-50"
+                  title={
+                    !isSoloMode && totalHumans >= 2
+                      ? "Request a room-wide majority vote to end the auction and simulate remaining players via AI"
+                      : "Simulate remaining players via AI and generate final squad results"
+                  }
+                >
+                  <XCircle className="h-3 w-3" />
+                  {endPoll?.status === "ACTIVE" ? "End Vote Active" : "End Auction"}
+                </button>
               )}
 
               {me && currentPlayer && !isAiOnlySet && (
@@ -466,6 +487,96 @@ export function MultiplayerAuctionFloor({
               </span>
             )}
           </div>
+        </div>
+      )}
+
+      {/* SYNCHRONIZED END-AUCTION MAJORITY POLL BANNER */}
+      {endPoll && (
+        <div
+          className={`shrink-0 border px-4 py-2.5 ${endPoll.status === "APPROVED"
+            ? "border-emerald-500/50 bg-emerald-950/50"
+            : endPoll.status === "REJECTED" || endPoll.status === "EXPIRED"
+              ? "border-slate-700 bg-[#0b1326]"
+              : "border-rose-500/50 bg-[#18101c]"
+            }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-extrabold uppercase tracking-wider text-rose-300">
+                  <Vote className="h-3.5 w-3.5" />
+                  End Auction &amp; Simulate Remaining Players via AI?
+                </span>
+                {endPoll.status === "ACTIVE" && (
+                  <span className="tabular-nums border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 text-[11px] font-extrabold text-rose-200">
+                    {Math.ceil(endPoll.remainingMs / 1000)}s left
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-300">
+                <span>Requested by <strong>{endPoll.requestedByName}</strong></span>
+                <span className="text-slate-600">•</span>
+                <span className="tabular-nums">
+                  End Auction: <strong className="text-rose-300">{endPollYesCount}</strong>
+                </span>
+                <span className="tabular-nums">
+                  Continue: <strong className="text-sky-300">{endPollContinueCount}</strong>
+                </span>
+                <span className="tabular-nums text-slate-400">
+                  Majority needed: <strong className="text-white">{endPoll.requiredMajority}</strong> / {endPoll.totalHumans}
+                </span>
+                {endPoll.status === "ACTIVE" && (
+                  <span className="text-slate-400">
+                    Remaining voters:{" "}
+                    <strong className="text-slate-200">
+                      {endPollRemainingVoters.length === 0
+                        ? "0"
+                        : endPollRemainingVoters.map((v) => v.displayName).join(", ")}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {endPoll.status === "ACTIVE" && me && onVoteEndAuction ? (
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => onVoteEndAuction(endPoll.pollId, "END")}
+                  className={`border px-3 py-1.5 text-xs font-extrabold transition-colors ${myEndVote === "END"
+                    ? "border-rose-300 bg-rose-500 text-white"
+                    : "border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                    }`}
+                >
+                  {myEndVote === "END" ? "✓ End Auction" : "End Auction"}
+                </button>
+                <button
+                  onClick={() => onVoteEndAuction(endPoll.pollId, "CONTINUE")}
+                  className={`border px-3 py-1.5 text-xs font-extrabold transition-colors ${myEndVote === "CONTINUE"
+                    ? "border-sky-300 bg-sky-400 text-slate-950"
+                    : "border-sky-500/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25"
+                    }`}
+                >
+                  {myEndVote === "CONTINUE" ? "✓ Continue" : "Continue"}
+                </button>
+              </div>
+            ) : (
+              <span
+                className={`border px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider ${endPoll.status === "APPROVED"
+                  ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                  : "border-slate-600 bg-slate-800 text-slate-200"
+                  }`}
+              >
+                {endPoll.resolvedMessage ?? endPoll.status}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {snapshot.backgroundProcessingStatus && (
+        <div className="shrink-0 border border-sky-500/40 bg-sky-950/60 px-4 py-2 text-xs font-extrabold uppercase tracking-wider text-sky-200">
+          {snapshot.backgroundProcessingStatus}
         </div>
       )}
 
@@ -833,7 +944,7 @@ export function MultiplayerAuctionFloor({
                           data-testid="human-skip-counter"
                           className="inline-flex items-center border border-slate-700 bg-slate-900/90 px-2.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-wider text-slate-300 tabular-nums"
                         >
-                          {humanSkippedCount}/{totalHumans} WITHDRAWN
+                          HUMAN WITHDRAWALS: {humanSkippedCount}/{totalHumans}
                         </span>
                       )}
                     </div>
@@ -841,8 +952,8 @@ export function MultiplayerAuctionFloor({
                     {userSkippedCurrent && !lot.resolved ? (
                       <div className="inline-flex items-center gap-1.5 border border-sky-500/40 bg-sky-500/15 px-3 py-1 text-xs font-extrabold uppercase tracking-wider text-sky-200">
                         {isSoloMode
-                          ? "PROCESSING AI AUCTION..."
-                          : `WITHDRAWN — ${humanSkippedCount}/${totalHumans} HUMANS SKIPPED`}
+                          ? "AI AUCTION IN PROGRESS..."
+                          : `WITHDRAWN — HUMAN WITHDRAWALS: ${humanSkippedCount}/${totalHumans}`}
                       </div>
                     ) : (
                       !lot.resolved &&
@@ -1170,7 +1281,9 @@ export function MultiplayerAuctionFloor({
               </h3>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-slate-300">
-              Are you sure you want to end this auction? All completed transactions will be saved and the final squad results will be generated.
+              {!isSoloMode && totalHumans >= 2
+                ? `Requesting End Auction will open a majority vote (${Math.floor(totalHumans / 2) + 1}/${totalHumans} humans needed). Once approved, all remaining players will be simulated via AI before generating final squad results.`
+                : "Are you sure you want to end this auction? All remaining players will be simulated via AI, valid transactions will be saved, and the final squad results will be generated."}
             </p>
             <div className="mt-6 flex items-center justify-end gap-3">
               <button
