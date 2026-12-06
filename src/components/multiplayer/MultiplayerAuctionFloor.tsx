@@ -582,7 +582,7 @@ export function MultiplayerAuctionFloor({
       {/* 3-COLUMN BROADCAST WAR ROOM WORKSPACE */}
       <div className="grid gap-3 xl:min-h-0 xl:flex-1 xl:grid-cols-12 xl:items-stretch">
         {/* CENTER (5 COLS): PLAYER PRESENTATION & BIDDING CONTROLS */}
-        <section className="order-1 xl:order-2 xl:col-span-5 xl:h-full xl:min-h-0">
+        <section className="order-1 min-w-0 xl:order-2 xl:col-span-5 xl:h-full xl:min-h-0">
           {currentPlayer && (
             <div className="flex flex-col border border-white/[0.12] bg-[#12141a] xl:h-full xl:min-h-0">
               {/* A. COMPACT PLAYER HEADER */}
@@ -677,22 +677,22 @@ export function MultiplayerAuctionFloor({
                       </span>
                     </div>
 
-                    <h2 className="font-display text-2xl font-extrabold uppercase leading-[1.05] tracking-tight text-[#f5f2eb] sm:text-3xl 2xl:text-4xl">
+                    <h2 className="font-display break-words text-2xl font-extrabold uppercase leading-[1.05] tracking-tight text-[#f5f2eb] sm:text-3xl 2xl:text-4xl">
                       {currentPlayer.name}
                     </h2>
 
                     <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t border-white/[0.08] pt-2.5 text-xs">
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                           Age
                         </div>
                         <div className="mt-0.5 font-bold text-white">{currentPlayer.age} yrs</div>
                       </div>
-                      <div>
+                      <div className="min-w-0">
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                           Auction Set
                         </div>
-                        <div className="mt-0.5 font-mono font-bold text-sky-300">
+                        <div className="mt-0.5 break-words font-mono font-bold text-sky-300">
                           Set {currentPlayer.setNo} ({currentPlayer.setCode})
                         </div>
                       </div>
@@ -700,7 +700,7 @@ export function MultiplayerAuctionFloor({
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                           Batting Style
                         </div>
-                        <div className="mt-0.5 truncate font-semibold text-slate-200">
+                        <div className="mt-0.5 break-words font-semibold text-slate-200 [overflow-wrap:anywhere]">
                           {currentPlayer.battingHand || "N/A"}
                         </div>
                       </div>
@@ -708,26 +708,26 @@ export function MultiplayerAuctionFloor({
                         <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                           Bowling Style
                         </div>
-                        <div className="mt-0.5 truncate font-semibold text-slate-200">
+                        <div className="mt-0.5 break-words font-semibold text-slate-200 [overflow-wrap:anywhere]">
                           {currentPlayer.bowlingStyle || "N/A"}
                         </div>
                       </div>
                       {currentPlayer.ipl2026Team && (
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                             IPL 2026 Team
                           </div>
-                          <div className="mt-0.5 font-bold text-amber-300">
+                          <div className="mt-0.5 break-words font-bold text-amber-300">
                             {currentPlayer.ipl2026Team}
                           </div>
                         </div>
                       )}
                       {currentPlayer.stateAssociation && (
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                             Association
                           </div>
-                          <div className="mt-0.5 font-semibold text-slate-200">
+                          <div className="mt-0.5 break-words font-semibold text-slate-200 [overflow-wrap:anywhere]">
                             {currentPlayer.stateAssociation}
                           </div>
                         </div>

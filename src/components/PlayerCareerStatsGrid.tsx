@@ -34,8 +34,8 @@ function FormatStatBlock({
 }) {
   const status = stats?.verificationStatus;
   return (
-    <div className={`border ${borderClass} bg-[#070b15] px-3.5 py-2.5`}>
-      <div className="flex items-center justify-between gap-2">
+    <div className={`min-w-0 border ${borderClass} bg-[#070b15] px-3 py-2.5 sm:px-3.5`}>
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
         <span className={`text-[11px] font-extrabold uppercase tracking-[0.14em] ${accentClass}`}>
           {title}
         </span>
@@ -59,28 +59,28 @@ function FormatStatBlock({
         ) : null}
       </div>
 
-      <div className="mt-2 grid grid-cols-3 gap-2 border-t border-white/[0.08] pt-2">
-        <div>
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+      <div className="mt-2 grid grid-cols-3 gap-1.5 border-t border-white/[0.08] pt-2 sm:gap-2">
+        <div className="min-w-0">
+          <div className="break-words text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Matches
           </div>
-          <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
+          <div className="mt-0.5 font-mono text-base font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
             {fmtInt(stats?.matches)}
           </div>
         </div>
-        <div className="border-l border-white/[0.08] pl-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="min-w-0 border-l border-white/[0.08] pl-2 sm:pl-2.5">
+          <div className="break-words text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Runs
           </div>
-          <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
+          <div className="mt-0.5 font-mono text-base font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
             {fmtInt(stats?.runs)}
           </div>
         </div>
-        <div className="border-l border-white/[0.08] pl-2.5">
-          <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+        <div className="min-w-0 border-l border-white/[0.08] pl-2 sm:pl-2.5">
+          <div className="break-words text-[10px] font-semibold uppercase tracking-wider text-slate-400">
             Strike Rate
           </div>
-          <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
+          <div className="mt-0.5 font-mono text-base font-black tabular-nums text-white sm:text-xl 2xl:text-2xl">
             {fmtSr(stats?.battingStrikeRate)}
           </div>
         </div>

@@ -267,10 +267,93 @@ export class MultiplayerRoomManager {
     };
   }
 
+  validateInvite(
+    roomCode: string,
+    existingSession?: { userId?: string; sessionToken?: string }
+  ):
+    | {
+        ok: true;
+        canReconnect: boolean;
+        roomId: string;
+        roomCode: string;
+        humanCount: number;
+        maxHumans: number;
+      }
+    | { ok: false; error: string; errorCode: string } {
+    const normalizedCode = roomCode.trim().toUpperCase();
+    if (!normalizedCode || normalizedCode.length < 4) {
+      return {
+        ok: false,
+        errorCode: "INVALID_CODE",
+        error: "Invalid invitation link. Room code is missing or malformed.",
+      };
+    }
+
+    const room = this.findRoomByCode(normalizedCode);
+    if (!room) {
+      return {
+        ok: false,
+        errorCode: "ROOM_NOT_FOUND",
+        error: "Room not found. Please check the invitation code.",
+      };
+    }
+
+    if (existingSession?.userId && existingSession?.sessionToken) {
+      const existing = room.participants.find(
+        (p) =>
+          p.userId === existingSession.userId &&
+          p.sessionToken === existingSession.sessionToken
+      );
+      if (existing) {
+        return {
+          ok: true,
+          canReconnect: true,
+          roomId: room.roomId,
+          roomCode: room.roomCode,
+          humanCount: room.participants.length,
+          maxHumans: room.maxHumans,
+        };
+      }
+    }
+
+    if (room.status === "COMPLETED" || room.participants.length === 0) {
+      return {
+        ok: false,
+        errorCode: "ROOM_CLOSED",
+        error: "This auction room is closed and no longer available.",
+      };
+    }
+
+    if (room.status !== "WAITING") {
+      return {
+        ok: false,
+        errorCode: "ROOM_STARTED",
+        error: "This room is no longer accepting participants because the auction has already started.",
+      };
+    }
+
+    if (room.participants.length >= room.maxHumans) {
+      return {
+        ok: false,
+        errorCode: "ROOM_FULL",
+        error: `Room is full (${room.maxHumans}/${room.maxHumans} human players).`,
+      };
+    }
+
+    return {
+      ok: true,
+      canReconnect: false,
+      roomId: room.roomId,
+      roomCode: room.roomCode,
+      humanCount: room.participants.length,
+      maxHumans: room.maxHumans,
+    };
+  }
+
   joinRoom(
     roomCode: string,
     displayName: string,
-    existingSession?: { userId?: string; sessionToken?: string; autoJoin?: boolean }
+    existingSession?: { userId?: string; sessionToken?: string }
   ): {
     ok: true;
     credentials: ClientSessionCredentials;
@@ -351,25 +434,13 @@ export class MultiplayerRoomManager {
       };
     }
 
-    let cleanName = displayName.trim().slice(0, 24);
+    const cleanName = displayName.trim().slice(0, 20);
     if (cleanName.length < 2) {
-      if (existingSession?.autoJoin) {
-        let idx = room.participants.length + 1;
-        while (
-          room.participants.some(
-            (p) => p.displayName.toLowerCase() === `player ${idx}`
-          )
-        ) {
-          idx += 1;
-        }
-        cleanName = `Player ${idx}`;
-      } else {
-        return {
-          ok: false,
-          errorCode: "INVALID_NAME",
-          error: "Display name must be at least 2 characters.",
-        };
-      }
+      return {
+        ok: false,
+        errorCode: "INVALID_NAME",
+        error: "Please enter a display name (at least 2 characters).",
+      };
     }
 
     if (
@@ -377,24 +448,11 @@ export class MultiplayerRoomManager {
         (p) => p.displayName.toLowerCase() === cleanName.toLowerCase()
       )
     ) {
-      if (existingSession?.autoJoin) {
-        let suffix = 2;
-        const base = cleanName.slice(0, 20);
-        while (
-          room.participants.some(
-            (p) => p.displayName.toLowerCase() === `${base} ${suffix}`.toLowerCase()
-          )
-        ) {
-          suffix += 1;
-        }
-        cleanName = `${base} ${suffix}`;
-      } else {
-        return {
-          ok: false,
-          errorCode: "DUPLICATE_NAME",
-          error: "A participant with that display name is already in this room.",
-        };
-      }
+      return {
+        ok: false,
+        errorCode: "DUPLICATE_NAME",
+        error: "A participant with that display name is already in this room. Please choose another name.",
+      };
     }
 
     const userId = crypto.randomUUID();

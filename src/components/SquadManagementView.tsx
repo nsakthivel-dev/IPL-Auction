@@ -123,8 +123,8 @@ export function SquadManagementView({ runtimeMap, statsMap, initialTeamId }: Pro
 
       {/* Tactical Intelligence Dashboard */}
       {tactical && pursePlan && (
-        <div className="grid gap-4 rounded-2xl border border-slate-800 bg-[#0b1324] p-5 md:grid-cols-3">
-          <div className="space-y-2">
+        <div className="grid gap-4 rounded-2xl border border-slate-800 bg-[#0b1324] p-4 sm:p-5 md:grid-cols-3">
+          <div className="min-w-0 space-y-2">
             <div className="text-xs font-bold uppercase tracking-wider text-amber-400">
               {state.franchise.shortName} Tactical Intelligence
             </div>
@@ -142,7 +142,7 @@ export function SquadManagementView({ runtimeMap, statsMap, initialTeamId }: Pro
                 {tactical.spendingApproach}
               </span>
             </div>
-            <p className="pt-1 text-[11px] text-slate-400">{tactical.dynamicStrategyNote}</p>
+            <p className="pt-1 break-words text-[11px] text-slate-400">{tactical.dynamicStrategyNote}</p>
           </div>
 
           <div className="space-y-2">

@@ -72,7 +72,7 @@ export function FranchiseSquadCard({
               </div>
             )}
 
-            <div>
+            <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className="text-[10px] font-black uppercase tracking-[0.18em]"
@@ -86,10 +86,10 @@ export function FranchiseSquadCard({
                   </span>
                 )}
               </div>
-              <h2 className="mt-0.5 text-lg font-black tracking-tight text-white sm:text-xl">
+              <h2 className="mt-0.5 break-words text-lg font-black tracking-tight text-white sm:text-xl">
                 {franchise.name}
               </h2>
-              <div className="text-[11px] font-semibold text-slate-400">
+              <div className="break-words text-[11px] font-semibold text-slate-400">
                 IPL 2027 Auction Simulator • {franchise.shortName}
               </div>
             </div>

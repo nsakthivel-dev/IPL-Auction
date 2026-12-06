@@ -439,7 +439,7 @@ export function PlayerPoolView({
       {tab === "auction" && (
         <div className="grid gap-6 lg:grid-cols-12 lg:items-start">
           {/* Mobile / Tablet Compact Horizontal Set Rail */}
-          <div className="lg:hidden">
+          <div className="min-w-0 lg:hidden">
             <div className="flex gap-1.5 overflow-x-auto pb-2">
               {officialSets.map((s) => {
                 const isActive = activeSetNo === s.setNo;
@@ -544,7 +544,7 @@ export function PlayerPoolView({
                   <section
                     key={setGroup.setNo}
                     id={`official-set-${setGroup.setNo}`}
-                    className={`border transition ${
+                    className={`min-w-0 border transition ${
                       isActiveSet
                         ? "border-amber-400/50 bg-[#090f1d]"
                         : "border-white/[0.08] bg-[#090f1d]"

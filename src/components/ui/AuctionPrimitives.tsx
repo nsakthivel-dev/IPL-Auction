@@ -11,7 +11,7 @@ export function SectionFrame({
 }) {
   return (
     <section
-      className={`border border-white/[0.09] bg-[#12141a] ${className}`}
+      className={`min-w-0 max-w-full border border-white/[0.09] bg-[#12141a] ${className}`}
       style={accentColor ? { borderTopColor: accentColor, borderTopWidth: "2px" } : undefined}
     >
       {children}
@@ -29,8 +29,8 @@ export function SectionHeader({
   rightSlot?: React.ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-white/[0.09] bg-[#0b0c10]/90 px-3.5 py-2">
-      <div className="flex min-w-0 items-center gap-2.5">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.09] bg-[#0b0c10]/90 px-3.5 py-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
         <h3 className="font-display truncate text-xs font-bold uppercase tracking-[0.14em] text-[#f5f2eb]">
           {title}
         </h3>
@@ -55,11 +55,11 @@ export function MetricTile({
   valueClassName?: string;
 }) {
   return (
-    <div className="border border-white/[0.08] bg-[#0b0c10] px-3 py-2">
-      <div className="text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-400">
+    <div className="min-w-0 border border-white/[0.08] bg-[#0b0c10] px-3 py-2">
+      <div className="break-words text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-400">
         {label}
       </div>
-      <div className={`font-mono mt-0.5 text-base font-bold tabular-nums ${valueClassName}`}>
+      <div className={`font-mono mt-0.5 break-words text-base font-bold tabular-nums ${valueClassName}`}>
         {value}
       </div>
     </div>

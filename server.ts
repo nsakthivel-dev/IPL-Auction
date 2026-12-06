@@ -55,6 +55,25 @@ app.prepare().then(() => {
     );
 
     socket.on(
+      "room:validate",
+      (
+        payload: {
+          roomCode: string;
+          userId?: string;
+          sessionToken?: string;
+        },
+        ack?: (res: unknown) => void
+      ) => {
+        ack?.(
+          manager.validateInvite(payload?.roomCode || "", {
+            userId: payload?.userId,
+            sessionToken: payload?.sessionToken,
+          })
+        );
+      }
+    );
+
+    socket.on(
       "room:join",
       (
         payload: {
@@ -62,7 +81,6 @@ app.prepare().then(() => {
           displayName?: string;
           userId?: string;
           sessionToken?: string;
-          autoJoin?: boolean;
         },
         ack?: (res: unknown) => void
       ) => {
@@ -72,7 +90,6 @@ app.prepare().then(() => {
           {
             userId: payload?.userId,
             sessionToken: payload?.sessionToken,
-            autoJoin: Boolean(payload?.autoJoin),
           }
         );
         if (res.ok) {

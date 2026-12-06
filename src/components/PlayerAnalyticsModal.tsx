@@ -38,30 +38,30 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm sm:p-4"
       onClick={onClose}
     >
       <div
-        className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-700/80 bg-[#0b1324] shadow-2xl"
+        className="relative max-h-[90vh] w-full max-w-2xl overflow-y-auto overflow-x-hidden rounded-2xl border border-slate-700/80 bg-[#0b1324] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <button
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg border border-slate-700 bg-slate-800/80 p-2 text-slate-300 hover:bg-slate-700 hover:text-white"
+          className="absolute right-3 top-3 z-10 rounded-lg border border-slate-700 bg-slate-800/80 p-2 text-slate-300 hover:bg-slate-700 hover:text-white sm:right-4 sm:top-4"
           aria-label="Close player analytics"
         >
           <X className="h-4 w-4" />
         </button>
 
         {/* Header */}
-        <div className="flex flex-col gap-5 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-[#0f1a33] to-slate-900 p-6 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-4 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-[#0f1a33] to-slate-900 p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
           <PlayerPhotoPlaceholder
             name={name}
             size="lg"
-            className="h-32 w-32 shrink-0 rounded-2xl border border-slate-700"
+            className="h-28 w-28 shrink-0 rounded-2xl border border-slate-700 sm:h-32 sm:w-32"
           />
 
-          <div className="flex-1 space-y-2">
+          <div className="min-w-0 flex-1 space-y-2 pr-8 sm:pr-0">
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-400 border border-amber-500/30">
                 {role}
@@ -87,40 +87,40 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
               )}
             </div>
 
-            <h2 className="text-2xl font-bold tracking-tight text-white">{name}</h2>
+            <h2 className="break-words text-xl font-bold tracking-tight text-white sm:text-2xl">{name}</h2>
 
-            <div className="flex flex-wrap gap-4 text-xs text-slate-400">
+            <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
               {isAuction && (
                 <>
-                  <span className="flex items-center gap-1">
-                    <Calendar className="h-3.5 w-3.5 text-slate-500" />
-                    Age {player.data.age} ({player.data.dob})
+                  <span className="flex min-w-0 items-center gap-1 break-words">
+                    <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                    <span>Age {player.data.age} ({player.data.dob})</span>
                   </span>
                   {player.data.stateAssociation && (
-                    <span className="flex items-center gap-1">
-                      <Globe className="h-3.5 w-3.5 text-slate-500" />
-                      {player.data.stateAssociation}
+                    <span className="flex min-w-0 items-center gap-1 break-words">
+                      <Globe className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                      <span>{player.data.stateAssociation}</span>
                     </span>
                   )}
                 </>
               )}
-              <span className="flex items-center gap-1">
-                <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
-                ID: {player.data.id}
+              <span className="flex min-w-0 items-center gap-1 break-all">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span>ID: {player.data.id}</span>
               </span>
             </div>
           </div>
         </div>
 
         {/* Body */}
-        <div className="space-y-6 p-6">
+        <div className="space-y-5 p-4 sm:space-y-6 sm:p-6">
           {/* Financial & Status Summary */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="break-words text-[11px] uppercase tracking-wider text-slate-400">
                 {isAuction ? "Base Price" : isRetained ? "Retained Salary" : "Prev Salary"}
               </div>
-              <div className="mt-1 text-lg font-bold text-amber-400">
+              <div className="mt-1 break-words text-lg font-bold text-amber-400">
                 {isAuction
                   ? formatCr(player.data.reservePriceCr)
                   : isRetained
@@ -129,11 +129,11 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="break-words text-[11px] uppercase tracking-wider text-slate-400">
                 {isAuction ? "2026 Franchise" : isRetained ? "Current Team" : "Released By"}
               </div>
-              <div className="mt-1 text-lg font-bold text-white">
+              <div className="mt-1 break-words text-lg font-bold text-white">
                 {isAuction
                   ? player.data.ipl2026Team || "Free Agent"
                   : isRetained
@@ -142,9 +142,9 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">Category</div>
-              <div className="mt-1 text-lg font-bold text-slate-100">
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="break-words text-[11px] uppercase tracking-wider text-slate-400">Category</div>
+              <div className="mt-1 break-words text-lg font-bold text-slate-100">
                 {isAuction
                   ? player.data.cappedStatus
                   : isRetained
@@ -159,47 +159,47 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-              <div className="text-[11px] uppercase tracking-wider text-slate-400">Status</div>
-              <div className="mt-1 text-sm font-semibold capitalize text-emerald-400">
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="break-words text-[11px] uppercase tracking-wider text-slate-400">Status</div>
+              <div className="mt-1 break-words text-sm font-semibold capitalize text-emerald-400">
                 {player.data.status}
               </div>
             </div>
           </div>
 
           {/* Technical Profile */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+          <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
             <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <Users className="h-4 w-4 text-sky-400" />
-              Playing Profile
+              <Users className="h-4 w-4 shrink-0 text-sky-400" />
+              <span className="break-words">Playing Profile</span>
             </h3>
-            <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-3">
-              <div>
-                <span className="text-xs text-slate-400">Batting Hand</span>
-                <p className="font-medium text-white">
+            <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 md:grid-cols-3 md:gap-4">
+              <div className="min-w-0">
+                <span className="block text-xs text-slate-400">Batting Hand</span>
+                <p className="mt-0.5 break-words font-medium text-white [overflow-wrap:anywhere]">
                   {(isAuction ? player.data.battingHand : stats?.battingHand) || "Not specified in PDF"}
                 </p>
               </div>
-              <div>
-                <span className="text-xs text-slate-400">Bowling Style</span>
-                <p className="font-medium text-white">
+              <div className="min-w-0">
+                <span className="block text-xs text-slate-400">Bowling Style</span>
+                <p className="mt-0.5 break-words font-medium text-white [overflow-wrap:anywhere]">
                   {(isAuction ? player.data.bowlingStyle : stats?.bowlingStyle) || "Not specified / N/A"}
                 </p>
               </div>
-              <div>
-                <span className="text-xs text-slate-400">Primary Specialism</span>
-                <p className="font-medium text-white">{role}</p>
+              <div className="min-w-0">
+                <span className="block text-xs text-slate-400">Primary Specialism</span>
+                <p className="mt-0.5 break-words font-medium text-white [overflow-wrap:anywhere]">{role}</p>
               </div>
             </div>
           </div>
 
           {/* Official Career Appearances */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-4">
+          <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
             <h3 className="mb-3 flex items-center gap-2 text-sm font-semibold text-slate-200">
-              <Award className="h-4 w-4 text-amber-400" />
-              Official Career Appearances & Recent IPL Form
+              <Award className="h-4 w-4 shrink-0 text-amber-400" />
+              <span className="break-words">Official Career Appearances & Recent IPL Form</span>
             </h3>
-            <div className="grid grid-cols-5 gap-2 text-center">
+            <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-3 md:grid-cols-5">
               {[
                 { label: "IPL Career", val: caps?.ipl },
                 { label: "IPL 2026", val: caps?.ipl2026 },
@@ -209,10 +209,10 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
               ].map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5"
+                  className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5"
                 >
-                  <div className="text-[11px] text-slate-400">{item.label}</div>
-                  <div className="mt-1 text-base font-bold text-white">
+                  <div className="break-words text-[11px] leading-snug text-slate-400">{item.label}</div>
+                  <div className="mt-1 text-base font-bold tabular-nums text-white">
                     {item.val !== null && item.val !== undefined ? item.val : "—"}
                   </div>
                 </div>
@@ -220,7 +220,7 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
             </div>
             <p className="mt-3 flex items-start gap-2 text-xs text-slate-400">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
-              <span>
+              <span className="min-w-0 break-words">
                 Source: {stats?.statsSource || "Official iplt20.com 2027 Documents"}. Only verified
                 official figures are displayed; unverified granular match-by-match splits are never
                 fabricated.

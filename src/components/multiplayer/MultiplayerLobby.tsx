@@ -147,13 +147,13 @@ export function MultiplayerLobby({
 
       <div className="relative z-10 space-y-5">
       {/* ROOM HEADER & INVITE BAR */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border border-white/[0.08] bg-[#090f1d]/85 px-5 py-4 backdrop-blur-md">
-        <div className="flex flex-wrap items-center gap-4">
-          <div>
+      <div className="flex flex-wrap items-center justify-between gap-4 border border-white/[0.08] bg-[#090f1d]/85 px-4 py-3 backdrop-blur-md sm:px-5 sm:py-4">
+        <div className="flex min-w-0 flex-wrap items-center gap-3 sm:gap-4">
+          <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-amber-400">
               Private Auction Lobby
             </div>
-            <div className="mt-0.5 flex items-center gap-3">
+            <div className="mt-0.5 flex flex-wrap items-center gap-2 sm:gap-3">
               <span className="font-mono text-2xl font-black tracking-[0.16em] text-white">
                 {snapshot.roomCode}
               </span>
@@ -229,7 +229,7 @@ export function MultiplayerLobby({
       {/* MAIN LOBBY GRID: 8 HUMAN SLOTS + CHAT | 10 FRANCHISE SELECTION & BOTS */}
       <div className="grid gap-5 lg:grid-cols-12 lg:items-start">
         {/* LEFT COLUMN: 8 HUMAN SLOTS + ROOM CHAT */}
-        <div className="space-y-5 lg:col-span-4">
+        <div className="min-w-0 space-y-5 lg:col-span-4">
           <div className="border border-white/[0.08] bg-[#090f1d] p-4">
             <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2">
               <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-white">
