@@ -1,31 +1,174 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, PlusCircle, Trophy, Users } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Gamepad2,
+  Home,
+  Loader2,
+  PlusCircle,
+  RefreshCw,
+  Trophy,
+} from "lucide-react";
 import { formatCr, roundCr } from "@/lib/auction-engine";
+import { getMultiplayerSocket } from "@/lib/multiplayer/socket-client";
 import type { PublicFranchiseResult, PublicRoomSnapshot } from "@/lib/multiplayer/types";
 import { FranchiseSquadCard } from "../results/FranchiseSquadCard";
 
 interface Props {
   snapshot: PublicRoomSnapshot;
   currentUserId: string;
+  sessionToken?: string;
   isSoloMode?: boolean;
   onResetAuction?: () => void;
 }
 
+interface CricketInviteNotification {
+  roomId: string;
+  leagueId: string;
+  franchiseId: string;
+  inviteToken: string;
+  joinUrl: string;
+  title?: string;
+  message?: string;
+}
+
+const LAUNCH_STEPS = [
+  "Validating auction",
+  "Preparing squads",
+  "Importing players",
+  "Creating private league",
+  "Notifying participants",
+  "Opening cricket game",
+];
+
 export function MultiplayerResults({
   snapshot,
   currentUserId,
+  sessionToken = "",
   isSoloMode = false,
   onResetAuction,
 }: Props) {
+  const [launching, setLaunching] = useState(false);
+  const [launchStepIdx, setLaunchStepIdx] = useState(0);
+  const [launchError, setLaunchError] = useState<string | null>(null);
+  const [invitation, setInvitation] = useState<CricketInviteNotification | null>(null);
+
+  const isHost = snapshot.hostUserId === currentUserId;
+
   const humanByTeam = new Map<string, string>();
   for (const p of snapshot.participants) {
     if (p.franchiseId) humanByTeam.set(p.franchiseId, p.displayName);
   }
   const myTeamId =
     snapshot.participants.find((p) => p.userId === currentUserId)?.franchiseId ?? null;
+
+  // Hydrate persistent integration state & listen for Socket.IO invitations
+  useEffect(() => {
+    if (isSoloMode || !currentUserId || !sessionToken) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/multiplayer/room/${encodeURIComponent(snapshot.roomId)}/launch-game`,
+          {
+            headers: {
+              "x-user-id": currentUserId,
+              "x-session-token": sessionToken,
+            },
+          }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.ok && data.launched && data.invite) {
+          setInvitation({
+            roomId: snapshot.roomId,
+            leagueId: data.integration?.cricketLeagueId || "",
+            franchiseId: data.invite.franchiseId,
+            inviteToken: data.invite.inviteToken,
+            joinUrl: data.invite.joinUrl,
+          });
+        }
+      } catch {
+        // Ignore transient network errors on initial check
+      }
+    })();
+
+    const socket = getMultiplayerSocket();
+    const onInvitation = (payload: CricketInviteNotification) => {
+      if (payload?.roomId === snapshot.roomId && payload?.joinUrl) {
+        setInvitation(payload);
+      }
+    };
+    socket.on("cricket_game:invitation", onInvitation);
+
+    return () => {
+      cancelled = true;
+      socket.off("cricket_game:invitation", onInvitation);
+    };
+  }, [isSoloMode, snapshot.roomId, currentUserId, sessionToken]);
+
+  const handleLaunchGame = async () => {
+    if (isSoloMode) return;
+    if (invitation?.joinUrl && !isHost) {
+      window.location.href = invitation.joinUrl;
+      return;
+    }
+
+    setLaunching(true);
+    setLaunchError(null);
+    setLaunchStepIdx(0);
+
+    const stepTimer = setInterval(() => {
+      setLaunchStepIdx((prev) => (prev < LAUNCH_STEPS.length - 2 ? prev + 1 : prev));
+    }, 450);
+
+    try {
+      const res = await fetch(
+        `/api/multiplayer/room/${encodeURIComponent(snapshot.roomId)}/launch-game`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId: currentUserId,
+            sessionToken,
+          }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      clearInterval(stepTimer);
+
+      if (!res.ok || !data.ok) {
+        setLaunchError(data.error || "Failed to launch Cricket Game league.");
+        setLaunching(false);
+        return;
+      }
+
+      setLaunchStepIdx(LAUNCH_STEPS.length - 1);
+      if (data.myInvite) {
+        setInvitation({
+          roomId: snapshot.roomId,
+          leagueId: data.leagueId,
+          franchiseId: data.myInvite.franchiseId,
+          inviteToken: data.myInvite.inviteToken,
+          joinUrl: data.myInvite.joinUrl,
+        });
+      }
+
+      if (data.joinUrl) {
+        window.location.href = data.joinUrl;
+      } else {
+        setLaunching(false);
+      }
+    } catch (err: any) {
+      clearInterval(stepTimer);
+      setLaunchError(err?.message || "Unable to reach Cricket Game server.");
+      setLaunching(false);
+    }
+  };
 
   const totalSpend = roundCr(
     snapshot.purchasedPlayers.reduce((sum, p) => sum + p.soldPriceCr, 0)
@@ -95,42 +238,150 @@ export function MultiplayerResults({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {!isSoloMode && (
-            <Link
-              href={`/results/${snapshot.roomId}`}
-              className="inline-flex items-center gap-1.5 border border-[#e8a838]/50 bg-[#e8a838]/15 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8a838] hover:bg-[#e8a838]/25"
-            >
-              <span>Public Results Page</span>
-              <ArrowUpRight className="h-4 w-4" />
-            </Link>
-          )}
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 border border-white/15 bg-[#0b0c10] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:border-white/30"
+          >
+            <Home className="h-4 w-4" />
+            Home Page
+          </Link>
+
           {isSoloMode && onResetAuction ? (
             <button
               type="button"
               onClick={onResetAuction}
-              className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
+              className="inline-flex items-center gap-2 border border-[#e8a838]/45 bg-[#e8a838]/10 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8a838] hover:bg-[#e8a838]/20"
             >
               <PlusCircle className="h-4 w-4" />
-              Start New Auction
+              New Auction
             </button>
           ) : (
             <Link
               href="/multiplayer"
-              className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] hover:bg-[#f2ba54]"
+              className="inline-flex items-center gap-2 border border-[#e8a838]/45 bg-[#e8a838]/10 px-4 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#e8a838] hover:bg-[#e8a838]/20"
             >
               <PlusCircle className="h-4 w-4" />
-              Create New Room
+              New Auction
             </Link>
           )}
-          <Link
-            href="/mode"
-            className="inline-flex items-center gap-2 border border-white/15 bg-[#0b0c10] px-4 py-2.5 text-xs font-bold uppercase tracking-wider text-neutral-200 hover:border-white/30"
-          >
-            <Users className="h-4 w-4" />
-            Auction Modes
-          </Link>
+
+          {!isSoloMode && (
+            <button
+              type="button"
+              onClick={handleLaunchGame}
+              disabled={launching || (!isHost && !invitation)}
+              className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] shadow-lg shadow-[#e8a838]/15 transition hover:bg-[#f2ba54] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {launching ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Gamepad2 className="h-4 w-4" />
+              )}
+              <span>
+                {invitation
+                  ? "Join Cricket Game"
+                  : isHost
+                    ? "Launch Game With Friends"
+                    : "Waiting for Host to Launch"}
+              </span>
+            </button>
+          )}
         </div>
       </div>
+
+      {launching && (
+        <div className="border border-[#e8a838]/40 bg-[#12141a] p-5">
+          <div className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#e8a838]">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Preparing IPL Cricket Strategy Season...</span>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {LAUNCH_STEPS.map((label, idx) => {
+              const done = idx < launchStepIdx;
+              const active = idx === launchStepIdx;
+              return (
+                <div
+                  key={label}
+                  className={`flex items-center gap-2 border px-3 py-2 text-xs ${
+                    done
+                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                      : active
+                        ? "border-[#e8a838]/60 bg-[#e8a838]/15 text-[#e8a838]"
+                        : "border-white/10 bg-[#0b0c10] text-neutral-500"
+                  }`}
+                >
+                  {done ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  ) : active ? (
+                    <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  ) : (
+                    <span className="h-2 w-2 shrink-0 rounded-full bg-neutral-700" />
+                  )}
+                  <span className="truncate font-semibold">{label}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {launchError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 border border-rose-500/50 bg-rose-950/60 px-5 py-3.5 text-xs text-rose-200">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+            <span>{launchError}</span>
+          </div>
+          {isHost && (
+            <button
+              type="button"
+              onClick={handleLaunchGame}
+              className="inline-flex items-center gap-1.5 border border-rose-400/40 bg-rose-500/20 px-3 py-1.5 font-bold uppercase tracking-wider text-rose-100 hover:bg-rose-500/30"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Retry Launch
+            </button>
+          )}
+        </div>
+      )}
+
+      {invitation && (
+        <div className="flex flex-wrap items-center justify-between gap-4 border border-emerald-500/40 bg-emerald-950/35 p-5">
+          <div className="space-y-1">
+            <div className="text-sm font-extrabold text-emerald-300">
+              {invitation.title || "🏏 The IPL Cricket Season is ready!"}
+            </div>
+            <p className="text-xs text-slate-200">
+              {invitation.message ||
+                "Your auction is complete. Your franchise squad has been imported successfully. Join your friends and continue the IPL season."}
+            </p>
+            {myTeamId && (
+              <div className="font-mono text-[11px] text-emerald-400">
+                Assigned Franchise: <strong>{myTeamId}</strong>
+              </div>
+            )}
+          </div>
+          <div className="flex items-center gap-2.5">
+            {isHost && (
+              <button
+                type="button"
+                onClick={handleLaunchGame}
+                disabled={launching}
+                className="inline-flex items-center gap-1.5 border border-emerald-400/40 bg-[#0b0c10] px-3.5 py-2.5 text-xs font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/15"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Resend Invites
+              </button>
+            )}
+            <a
+              href={invitation.joinUrl}
+              className="inline-flex items-center gap-2 bg-emerald-500 px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-950 hover:bg-emerald-400"
+            >
+              <Gamepad2 className="h-4 w-4" />
+              JOIN CRICKET GAME
+            </a>
+          </div>
+        </div>
+      )}
 
       {/* ALL 10 FRANCHISE SQUAD POSTER CARDS */}
       <div className="grid gap-5 xl:grid-cols-2">

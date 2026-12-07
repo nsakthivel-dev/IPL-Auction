@@ -111,6 +111,32 @@ class MultiplayerRoomDatabase {
         total_spend_cr REAL NOT NULL,
         results_json TEXT NOT NULL
       );
+
+      CREATE TABLE IF NOT EXISTS auction_game_integrations (
+        id TEXT PRIMARY KEY,
+        auction_room_id TEXT UNIQUE NOT NULL,
+        room_code TEXT NOT NULL,
+        cricket_league_id TEXT NOT NULL,
+        cricket_room_code TEXT NOT NULL,
+        host_user_id TEXT NOT NULL,
+        import_status TEXT NOT NULL,
+        error_message TEXT,
+        data_version TEXT NOT NULL DEFAULT '1.0',
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS auction_game_invites (
+        id TEXT PRIMARY KEY,
+        auction_room_id TEXT NOT NULL,
+        auction_user_id TEXT NOT NULL,
+        display_name TEXT NOT NULL,
+        franchise_id TEXT NOT NULL,
+        invite_token TEXT NOT NULL,
+        join_url TEXT NOT NULL,
+        notified_at INTEGER,
+        UNIQUE(auction_room_id, auction_user_id)
+      );
     `);
 
     try {
@@ -330,6 +356,139 @@ class MultiplayerRoomDatabase {
         })),
       };
     });
+  }
+
+  getGameIntegration(auctionRoomId: string): {
+    id: string;
+    auctionRoomId: string;
+    roomCode: string;
+    cricketLeagueId: string;
+    cricketRoomCode: string;
+    hostUserId: string;
+    importStatus: string;
+    errorMessage: string | null;
+    dataVersion: string;
+    createdAt: number;
+    updatedAt: number;
+  } | null {
+    const row = this.db
+      .prepare("SELECT * FROM auction_game_integrations WHERE auction_room_id = ?")
+      .get(auctionRoomId) as any;
+    if (!row) return null;
+    return {
+      id: row.id,
+      auctionRoomId: row.auction_room_id,
+      roomCode: row.room_code,
+      cricketLeagueId: row.cricket_league_id,
+      cricketRoomCode: row.cricket_room_code,
+      hostUserId: row.host_user_id,
+      importStatus: row.import_status,
+      errorMessage: row.error_message ?? null,
+      dataVersion: row.data_version,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  saveGameIntegration(record: {
+    id: string;
+    auctionRoomId: string;
+    roomCode: string;
+    cricketLeagueId: string;
+    cricketRoomCode: string;
+    hostUserId: string;
+    importStatus: string;
+    errorMessage?: string | null;
+    dataVersion?: string;
+  }) {
+    const now = Date.now();
+    this.db
+      .prepare(
+        `INSERT INTO auction_game_integrations (
+          id, auction_room_id, room_code, cricket_league_id, cricket_room_code, host_user_id, import_status, error_message, data_version, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(auction_room_id) DO UPDATE SET
+          cricket_league_id = excluded.cricket_league_id,
+          cricket_room_code = excluded.cricket_room_code,
+          import_status = excluded.import_status,
+          error_message = excluded.error_message,
+          updated_at = excluded.updated_at`
+      )
+      .run(
+        record.id,
+        record.auctionRoomId,
+        record.roomCode,
+        record.cricketLeagueId,
+        record.cricketRoomCode,
+        record.hostUserId,
+        record.importStatus,
+        record.errorMessage ?? null,
+        record.dataVersion || "1.0",
+        now,
+        now
+      );
+  }
+
+  saveGameInvites(
+    invites: Array<{
+      id: string;
+      auctionRoomId: string;
+      auctionUserId: string;
+      displayName: string;
+      franchiseId: string;
+      inviteToken: string;
+      joinUrl: string;
+      notifiedAt?: number | null;
+    }>
+  ) {
+    const stmt = this.db.prepare(
+      `INSERT INTO auction_game_invites (
+        id, auction_room_id, auction_user_id, display_name, franchise_id, invite_token, join_url, notified_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(auction_room_id, auction_user_id) DO UPDATE SET
+        display_name = excluded.display_name,
+        franchise_id = excluded.franchise_id,
+        invite_token = excluded.invite_token,
+        join_url = excluded.join_url,
+        notified_at = COALESCE(excluded.notified_at, auction_game_invites.notified_at)`
+    );
+    for (const inv of invites) {
+      stmt.run(
+        inv.id,
+        inv.auctionRoomId,
+        inv.auctionUserId,
+        inv.displayName,
+        inv.franchiseId,
+        inv.inviteToken,
+        inv.joinUrl,
+        inv.notifiedAt ?? null
+      );
+    }
+  }
+
+  getGameInvites(auctionRoomId: string): Array<{
+    id: string;
+    auctionRoomId: string;
+    auctionUserId: string;
+    displayName: string;
+    franchiseId: string;
+    inviteToken: string;
+    joinUrl: string;
+    notifiedAt: number | null;
+  }> {
+    const rows = this.db
+      .prepare("SELECT * FROM auction_game_invites WHERE auction_room_id = ?")
+      .all(auctionRoomId) as any[];
+    return rows.map((r) => ({
+      id: r.id,
+      auctionRoomId: r.auction_room_id,
+      auctionUserId: r.auction_user_id,
+      displayName: r.display_name,
+      franchiseId: r.franchise_id,
+      inviteToken: r.invite_token,
+      joinUrl: r.join_url,
+      notifiedAt: r.notified_at ?? null,
+    }));
   }
 }
 

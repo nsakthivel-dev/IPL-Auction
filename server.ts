@@ -2,6 +2,7 @@ import http from "http";
 import next from "next";
 import { Server as SocketIOServer } from "socket.io";
 import { getRoomManager } from "./src/lib/multiplayer/room-manager";
+import { emitCricketGameInviteToUser } from "./src/lib/multiplayer/cricket-game-bridge";
 import type { SimulationPace } from "./src/lib/ai/state-machine";
 
 const dev = process.env.NODE_ENV !== "production";
@@ -23,6 +24,7 @@ app.prepare().then(() => {
       methods: ["GET", "POST"],
     },
   });
+  (globalThis as any).__iplAuctionSocketIo = io;
 
   const manager = getRoomManager();
 
@@ -49,6 +51,7 @@ app.prepare().then(() => {
           boundRoomId = res.credentials.roomId;
           boundUserId = res.credentials.userId;
           socket.join(res.credentials.roomId);
+          socket.join(`user:${res.credentials.roomId}:${res.credentials.userId}`);
         }
         ack?.(res);
       }
@@ -96,6 +99,7 @@ app.prepare().then(() => {
           boundRoomId = res.credentials.roomId;
           boundUserId = res.credentials.userId;
           socket.join(res.credentials.roomId);
+          socket.join(`user:${res.credentials.roomId}:${res.credentials.userId}`);
         }
         ack?.(res);
       }
@@ -119,9 +123,13 @@ app.prepare().then(() => {
         boundRoomId = payload.roomId;
         boundUserId = payload.userId;
         socket.join(payload.roomId);
+        socket.join(`user:${payload.roomId}:${payload.userId}`);
         manager.markConnected(payload.roomId, payload.userId, true);
         const snapshot = manager.getRoomByCodeOrId(payload.roomId);
         ack?.({ ok: true, snapshot });
+        if (snapshot?.status === "COMPLETED") {
+          emitCricketGameInviteToUser(payload.roomId, payload.userId);
+        }
       }
     );
 

@@ -1,0 +1,356 @@
+import crypto from "crypto";
+import { loadIplDataset } from "../data-loader";
+import { normalizeTeamCode } from "../team-config";
+import { persistFinalResultsIfCompleted } from "./results-store";
+import { getRoomDatabase, type StoredRoomRecord } from "./room-db";
+
+export function getCricketGameConfig() {
+  const apiUrl = (
+    process.env.CRICKET_GAME_API_URL ||
+    process.env.CRICKET_GAME_URL ||
+    "http://localhost:5000"
+  ).replace(/\/+$/, "");
+
+  const publicUrl = (
+    process.env.CRICKET_GAME_PUBLIC_URL ||
+    process.env.NEXT_PUBLIC_CRICKET_GAME_URL ||
+    process.env.CRICKET_GAME_URL ||
+    "http://localhost:5000"
+  ).replace(/\/+$/, "");
+
+  const apiKey = process.env.AUCTION_IMPORT_API_KEY || "dev-auction-import-secret-key";
+
+  return { apiUrl, publicUrl, apiKey };
+}
+
+function getSocketIo(): any | null {
+  return (globalThis as any).__iplAuctionSocketIo || null;
+}
+
+export function emitCricketGameInvitesForRoom(roomId: string) {
+  const io = getSocketIo();
+  if (!io) return;
+
+  const db = getRoomDatabase();
+  const integration = db.getGameIntegration(roomId);
+  if (!integration || integration.importStatus !== "COMPLETED") return;
+
+  const invites = db.getGameInvites(roomId);
+  io.to(roomId).emit("cricket_game:created", {
+    roomId,
+    leagueId: integration.cricketLeagueId,
+    roomCode: integration.cricketRoomCode,
+  });
+
+  for (const inv of invites) {
+    io.to(`user:${roomId}:${inv.auctionUserId}`).emit("cricket_game:invitation", {
+      roomId,
+      leagueId: integration.cricketLeagueId,
+      franchiseId: inv.franchiseId,
+      inviteToken: inv.inviteToken,
+      joinUrl: inv.joinUrl,
+      title: "🏏 The IPL Cricket Season is ready!",
+      message:
+        "Your auction is complete. Your franchise squad has been imported successfully. Join your friends and continue the IPL season.",
+    });
+  }
+}
+
+export function emitCricketGameInviteToUser(roomId: string, userId: string) {
+  const io = getSocketIo();
+  if (!io) return;
+
+  const db = getRoomDatabase();
+  const integration = db.getGameIntegration(roomId);
+  if (!integration || integration.importStatus !== "COMPLETED") return;
+
+  const invites = db.getGameInvites(roomId);
+  const inv = invites.find((i) => i.auctionUserId === userId);
+  if (!inv) return;
+
+  io.to(`user:${roomId}:${userId}`).emit("cricket_game:invitation", {
+    roomId,
+    leagueId: integration.cricketLeagueId,
+    franchiseId: inv.franchiseId,
+    inviteToken: inv.inviteToken,
+    joinUrl: inv.joinUrl,
+    title: "🏏 The IPL Cricket Season is ready!",
+    message:
+      "Your auction is complete. Your franchise squad has been imported successfully. Join your friends and continue the IPL season.",
+  });
+}
+
+function loadStoredRoom(roomId: string): StoredRoomRecord | null {
+  const db = getRoomDatabase();
+  const all = db.loadAllRooms();
+  return all.find((r) => r.roomId === roomId) ?? null;
+}
+
+export function getParticipantIntegrationState(
+  roomId: string,
+  userId: string,
+  sessionToken: string
+) {
+  const room = loadStoredRoom(roomId);
+  if (!room) {
+    return { ok: false as const, error: "Auction room not found." };
+  }
+  const participant = room.participants.find(
+    (p) => p.userId === userId && p.sessionToken === sessionToken
+  );
+  if (!participant) {
+    return { ok: false as const, error: "Unauthorized room session." };
+  }
+
+  const db = getRoomDatabase();
+  const integration = db.getGameIntegration(roomId);
+  if (!integration || integration.importStatus !== "COMPLETED") {
+    return { ok: true as const, launched: false as const, integration: null, invite: null };
+  }
+
+  const invites = db.getGameInvites(roomId);
+  const myInvite = invites.find((i) => i.auctionUserId === userId) || null;
+  return {
+    ok: true as const,
+    launched: true as const,
+    integration,
+    invite: myInvite,
+    invitesCount: invites.length,
+  };
+}
+
+export async function launchCricketGameForRoom(params: {
+  roomId: string;
+  userId: string;
+  sessionToken: string;
+}) {
+  const room = loadStoredRoom(params.roomId);
+  if (!room) {
+    return { ok: false as const, status: 404, error: "Auction room not found." };
+  }
+
+  const participant = room.participants.find(
+    (p) => p.userId === params.userId && p.sessionToken === params.sessionToken
+  );
+  if (!participant) {
+    return { ok: false as const, status: 401, error: "Unauthorized room session." };
+  }
+
+  if (room.status !== "COMPLETED") {
+    return {
+      ok: false as const,
+      status: 400,
+      error: "Auction is not completed yet. Complete the auction before launching the Cricket Game.",
+    };
+  }
+
+  const db = getRoomDatabase();
+  const existing = db.getGameIntegration(room.roomId);
+  if (existing && existing.importStatus === "COMPLETED") {
+    const invites = db.getGameInvites(room.roomId);
+    const myInvite = invites.find((i) => i.auctionUserId === params.userId) || null;
+    // Re-notify all participants idempotently
+    emitCricketGameInvitesForRoom(room.roomId);
+    return {
+      ok: true as const,
+      idempotent: true,
+      leagueId: existing.cricketLeagueId,
+      roomCode: existing.cricketRoomCode,
+      joinUrl: myInvite?.joinUrl || null,
+      myInvite,
+      invitesCount: invites.length,
+    };
+  }
+
+  if (room.hostUserId !== params.userId) {
+    return {
+      ok: false as const,
+      status: 403,
+      error: "Only the auction host can launch the Cricket Game league.",
+    };
+  }
+
+  const results = persistFinalResultsIfCompleted(room);
+  if (!results) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: "Final auction results could not be verified.",
+    };
+  }
+
+  const franchiseList = Object.values(results.franchises);
+  if (franchiseList.length !== 10) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: `Expected 10 franchises, found ${franchiseList.length}.`,
+    };
+  }
+
+  const dataset = loadIplDataset();
+  const auctionPoolById = new Map(dataset.finalAuctionList.map((p) => [p.id, p]));
+
+  const humanParticipants = room.participants
+    .filter((p) => Boolean(p.franchiseId))
+    .map((p) => ({
+      auctionUserId: p.userId,
+      displayName: p.displayName,
+      franchiseCode: normalizeTeamCode(p.franchiseId!),
+      isHost: p.isHost,
+    }));
+
+  const humanFranchiseCodes = new Set(humanParticipants.map((p) => p.franchiseCode));
+  const bots = franchiseList
+    .map((fr) => normalizeTeamCode(fr.franchise.shortName))
+    .filter((code) => !humanFranchiseCodes.has(code))
+    .map((code) => ({ franchiseCode: code }));
+
+  const franchisesPayload = franchiseList.map((fr) => {
+    const code = normalizeTeamCode(fr.franchise.shortName);
+    const retainedPlayers = fr.retained.map((r) => ({
+      id: r.id,
+      name: r.name,
+      role: r.role || "Batter",
+      nationality: r.nationality || "India",
+      isOverseas: Boolean(r.isOverseas),
+      priceCr: r.salaryCr,
+      purchaseType: "RETAINED" as const,
+      battingHand: null,
+      bowlingStyle: null,
+      age: null,
+      photoPath: r.photoPath || null,
+      originalSourceData: r as unknown as Record<string, unknown>,
+    }));
+
+    const purchasedPlayers = fr.purchased.map((p) => {
+      const poolMeta = auctionPoolById.get(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        role: p.role || poolMeta?.role || "Batter",
+        nationality: p.nationality || poolMeta?.country || "India",
+        isOverseas: Boolean(p.isOverseas),
+        priceCr: p.soldPriceCr,
+        purchaseType: "PURCHASED" as const,
+        battingHand: poolMeta?.battingHand || null,
+        bowlingStyle: poolMeta?.bowlingStyle || null,
+        age: poolMeta?.age ?? null,
+        photoPath: p.photoPath || poolMeta?.photoPath || null,
+        originalSourceData: p as unknown as Record<string, unknown>,
+      };
+    });
+
+    return {
+      franchiseCode: code,
+      name: fr.franchise.name,
+      purseTotalCr: fr.purseTotalCr,
+      purseSpentCr: fr.purseSpentCr,
+      purseRemainingCr: fr.purseRemainingCr,
+      squadSize: fr.squadSize,
+      overseasCount: fr.overseasCount,
+      players: [...retainedPlayers, ...purchasedPlayers],
+    };
+  });
+
+  const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
+
+  let responseData: any;
+  try {
+    const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-auction-api-key": apiKey,
+        "Idempotency-Key": room.roomId,
+      },
+      body: JSON.stringify({
+        auctionRoomId: room.roomId,
+        auctionResultId: results.auctionId,
+        roomCode: room.roomCode,
+        seasonName: "TATA IPL 2027",
+        dataVersion: "1.0",
+        hostUserId: room.hostUserId,
+        participants: humanParticipants,
+        bots,
+        franchises: franchisesPayload,
+      }),
+    });
+
+    responseData = await res.json().catch(() => ({}));
+    if (!res.ok || !responseData?.ok) {
+      const errMsg = responseData?.error || `Cricket Game returned HTTP ${res.status}`;
+      db.saveGameIntegration({
+        id: existing?.id || `agi_${crypto.randomUUID()}`,
+        auctionRoomId: room.roomId,
+        roomCode: room.roomCode,
+        cricketLeagueId: "",
+        cricketRoomCode: "",
+        hostUserId: room.hostUserId,
+        importStatus: "FAILED",
+        errorMessage: errMsg,
+      });
+      return { ok: false as const, status: 502, error: errMsg };
+    }
+  } catch (err: any) {
+    const errMsg = `Cricket Game server is unavailable (${apiUrl}): ${err?.message || "Connection failed"}`;
+    db.saveGameIntegration({
+      id: existing?.id || `agi_${crypto.randomUUID()}`,
+      auctionRoomId: room.roomId,
+      roomCode: room.roomCode,
+      cricketLeagueId: "",
+      cricketRoomCode: "",
+      hostUserId: room.hostUserId,
+      importStatus: "FAILED",
+      errorMessage: errMsg,
+    });
+    return { ok: false as const, status: 503, error: errMsg };
+  }
+
+  db.saveGameIntegration({
+    id: responseData.integrationId || `agi_${crypto.randomUUID()}`,
+    auctionRoomId: room.roomId,
+    roomCode: room.roomCode,
+    cricketLeagueId: responseData.leagueId,
+    cricketRoomCode: responseData.roomCode,
+    hostUserId: room.hostUserId,
+    importStatus: "COMPLETED",
+    dataVersion: "1.0",
+  });
+
+  const now = Date.now();
+  const inviteRecords = (responseData.participantInvites || []).map((inv: any) => ({
+    id: `inv_${crypto.randomUUID()}`,
+    auctionRoomId: room.roomId,
+    auctionUserId: inv.auctionUserId,
+    displayName: inv.displayName,
+    franchiseId: inv.franchiseCode,
+    inviteToken: inv.inviteToken,
+    joinUrl: `${publicUrl}/auction-join/${inv.inviteToken}`,
+    notifiedAt: now,
+  }));
+  db.saveGameInvites(inviteRecords);
+
+  // Emit real-time Socket.IO events to all connected participants
+  const io = getSocketIo();
+  if (io) {
+    io.to(room.roomId).emit("cricket_game:squads_imported", {
+      roomId: room.roomId,
+      leagueId: responseData.leagueId,
+      franchiseCount: 10,
+    });
+  }
+  emitCricketGameInvitesForRoom(room.roomId);
+
+  const myInvite = inviteRecords.find((i: any) => i.auctionUserId === params.userId) || null;
+  return {
+    ok: true as const,
+    idempotent: Boolean(responseData.idempotent),
+    leagueId: responseData.leagueId,
+    roomCode: responseData.roomCode,
+    joinUrl: myInvite?.joinUrl || null,
+    myInvite,
+    invitesCount: inviteRecords.length,
+    missingPlayerReport: responseData.missingPlayerReport || [],
+  };
+}

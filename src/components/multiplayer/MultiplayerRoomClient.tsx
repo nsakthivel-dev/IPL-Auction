@@ -425,7 +425,11 @@ export function MultiplayerRoomClient({
         )}
 
         {snapshot.status === "COMPLETED" && (
-          <MultiplayerResults snapshot={snapshot} currentUserId={creds.userId} />
+          <MultiplayerResults
+            snapshot={snapshot}
+            currentUserId={creds.userId}
+            sessionToken={creds.sessionToken}
+          />
         )}
       </main>
 
