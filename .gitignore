@@ -10,3 +10,4 @@ data/test-multiplayer.db*
 .env*.local
 .DS_Store
 Thumbs.db
+backup/
