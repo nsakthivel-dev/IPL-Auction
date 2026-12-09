@@ -1,30 +1,69 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { User } from "lucide-react";
 
 type PlaceholderSize = "lg" | "md" | "sm" | "xs";
 
 interface PlayerPhotoPlaceholderProps {
   name?: string;
+  playerId?: string | null;
+  photoPath?: string | null;
   size?: PlaceholderSize;
+  priority?: boolean;
   className?: string;
 }
 
 /**
- * Renders a "Coming Soon" placeholder in place of player face photographs
- * while preserving the underlying photo assets in public/assets/players.
+ * Displays the genuine player photograph using stable playerId / photoPath,
+ * with a clean, graceful silhouette fallback only when no verified image is available.
  */
 export function PlayerPhotoPlaceholder({
   name,
+  playerId,
+  photoPath,
   size = "md",
+  priority = false,
   className = "",
 }: PlayerPhotoPlaceholderProps) {
+  const resolvedSrc =
+    photoPath ||
+    (playerId ? `/assets/players/${playerId}.png` : null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [resolvedSrc]);
+
+  if (resolvedSrc && !failed) {
+    if (size === "xs") {
+      return (
+        <img
+          src={resolvedSrc}
+          alt={name || "Player"}
+          loading={priority ? "eager" : "lazy"}
+          onError={() => setFailed(true)}
+          className={`inline-block rounded-full border border-white/15 bg-[#050811] object-cover object-top ${className}`}
+        />
+      );
+    }
+
+    return (
+      <img
+        src={resolvedSrc}
+        alt={name || "Player"}
+        loading={priority ? "eager" : "lazy"}
+        onError={() => setFailed(true)}
+        className={`bg-[#050811] object-cover object-top ${className}`}
+      />
+    );
+  }
+
   if (size === "xs") {
     return (
       <span
-        title={name ? `${name} — Photo Coming Soon` : "Photo Coming Soon"}
-        className={`inline-flex items-center justify-center rounded-full border border-amber-400/30 bg-[#050811] text-amber-400/80 ${className}`}
+        title={name || "Player"}
+        className={`inline-flex items-center justify-center rounded-full border border-white/15 bg-[#050811] text-slate-400 ${className}`}
       >
         <User className="h-2.5 w-2.5" />
       </span>
@@ -34,15 +73,10 @@ export function PlayerPhotoPlaceholder({
   if (size === "sm") {
     return (
       <div
-        title={name ? `${name} — Coming Soon` : "Coming Soon"}
-        aria-label={name ? `${name} photo coming soon` : "Photo coming soon"}
-        className={`flex flex-col items-center justify-center border border-white/10 bg-[#050811] text-center select-none ${className}`}
+        title={name || "Player"}
+        className={`flex items-center justify-center border border-white/10 bg-[#050811] text-slate-500 select-none ${className}`}
       >
-        <span className="text-[6px] font-black uppercase leading-[1.05] tracking-tight text-amber-400/85">
-          Coming
-          <br />
-          Soon
-        </span>
+        <User className="h-3.5 w-3.5" />
       </div>
     );
   }
@@ -50,30 +84,24 @@ export function PlayerPhotoPlaceholder({
   if (size === "md") {
     return (
       <div
-        title={name ? `${name} — Coming Soon` : "Coming Soon"}
-        aria-label={name ? `${name} photo coming soon` : "Photo coming soon"}
+        title={name || "Player"}
         className={`flex flex-col items-center justify-center gap-0.5 border border-white/10 bg-[#050811] text-center select-none ${className}`}
       >
-        <User className="h-3.5 w-3.5 text-slate-600" />
-        <span className="text-[7px] font-extrabold uppercase leading-none tracking-wider text-amber-400/85">
-          Coming Soon
-        </span>
+        <User className="h-4 w-4 text-slate-500" />
       </div>
     );
   }
 
-  // size === "lg"
   return (
     <div
-      title={name ? `${name} — Coming Soon` : "Coming Soon"}
-      aria-label={name ? `${name} photo coming soon` : "Photo coming soon"}
+      title={name || "Player"}
       className={`flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#0b1324] via-[#070b15] to-[#050811] p-3 text-center select-none ${className}`}
     >
-      <div className="flex h-14 w-14 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-        <User className="h-7 w-7 text-slate-500" />
+      <div className="flex h-16 w-16 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
+        <User className="h-8 w-8 text-slate-500" />
       </div>
-      <span className="rounded border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
-        Coming Soon
+      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+        No Photo
       </span>
     </div>
   );

@@ -612,6 +612,8 @@ export function PlayerPoolView({
                                 </span>
                                 <PlayerPhotoPlaceholder
                                   name={p.name}
+                                  playerId={p.id}
+                                  photoPath={p.photoPath}
                                   size="md"
                                   className="h-11 w-11 shrink-0"
                                 />
@@ -698,6 +700,8 @@ export function PlayerPoolView({
               <div className="flex min-w-0 items-center gap-3">
                 <PlayerPhotoPlaceholder
                   name={p.name}
+                  playerId={p.id}
+                  photoPath={p.photoPath}
                   size="md"
                   className="h-10 w-10 shrink-0"
                 />
@@ -733,6 +737,8 @@ export function PlayerPoolView({
               <div className="flex min-w-0 items-center gap-3">
                 <PlayerPhotoPlaceholder
                   name={p.name}
+                  playerId={p.id}
+                  photoPath={p.photoPath}
                   size="md"
                   className="h-10 w-10 shrink-0"
                 />

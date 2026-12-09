@@ -18,10 +18,11 @@ interface Props {
   expandedList?: boolean;
 }
 
-function PlayerThumb({ name }: { src: string; name: string }) {
+function PlayerThumb({ src, name }: { src: string; name: string }) {
   return (
     <PlayerPhotoPlaceholder
       name={name}
+      photoPath={src || null}
       size="sm"
       className="h-7 w-7 shrink-0 rounded-[2px]"
     />

@@ -3,6 +3,7 @@
 import React from "react";
 import { X, ShieldCheck, Globe, Calendar, Award, Users, Info } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
+import { getPlayerIntelligence, getTraitExplanation } from "@/lib/player-intelligence";
 import type { AuctionPlayer, PlayerStatistics, ReleasedPlayer, RetainedPlayer } from "@/lib/types";
 import { PlayerPhotoPlaceholder } from "./ui/PlayerPhotoPlaceholder";
 
@@ -25,6 +26,9 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
   const isReleased = player.kind === "released";
 
   const name = player.data.name;
+  const playerId = player.data.id;
+  const photoPath = "photoPath" in player.data ? player.data.photoPath : null;
+  const intel = getPlayerIntelligence(playerId);
   const isOverseas = player.data.isOverseas;
   const role = player.data.role;
 
@@ -57,6 +61,8 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
         <div className="flex flex-col gap-4 border-b border-slate-800 bg-gradient-to-r from-slate-900 via-[#0f1a33] to-slate-900 p-4 sm:flex-row sm:items-center sm:gap-5 sm:p-6">
           <PlayerPhotoPlaceholder
             name={name}
+            playerId={playerId}
+            photoPath={photoPath}
             size="lg"
             className="h-28 w-28 shrink-0 rounded-2xl border border-slate-700 sm:h-32 sm:w-32"
           />
@@ -192,6 +198,35 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
               </div>
             </div>
           </div>
+
+          {/* Scouting Intelligence (OVR, Primary, Secondary, Weakness) */}
+          {intel && (
+            <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/40 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-200">Verified Player Intelligence</h3>
+                <span className="rounded border border-amber-400/40 bg-amber-400/10 px-2.5 py-0.5 font-mono text-xs font-black text-amber-300">
+                  OVR {intel.ovr} • {intel.ratingConfidence}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                <div className="rounded-lg border border-amber-400/30 bg-amber-500/10 p-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">Primary Trait</div>
+                  <div className="mt-0.5 text-xs font-bold text-white">{intel.primaryTrait}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-300">{getTraitExplanation(intel.primaryTrait, "primary")}</div>
+                </div>
+                <div className="rounded-lg border border-sky-400/30 bg-sky-500/10 p-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">Secondary Trait</div>
+                  <div className="mt-0.5 text-xs font-bold text-white">{intel.secondaryTrait}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-300">{getTraitExplanation(intel.secondaryTrait, "secondary")}</div>
+                </div>
+                <div className="rounded-lg border border-rose-400/25 bg-rose-500/10 p-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-rose-300">Weakness</div>
+                  <div className="mt-0.5 text-xs font-bold text-white">{intel.weakness}</div>
+                  <div className="mt-0.5 text-[11px] text-slate-300">{getTraitExplanation(intel.weakness, "weakness")}</div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* Official Career Appearances */}
           <div className="min-w-0 rounded-xl border border-slate-800 bg-slate-900/40 p-4">

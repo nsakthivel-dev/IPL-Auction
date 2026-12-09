@@ -294,6 +294,8 @@ export function SquadManagementView({ runtimeMap, statsMap, initialTeamId }: Pro
                 >
                   <PlayerPhotoPlaceholder
                     name={p.name}
+                    playerId={p.id}
+                    photoPath={p.photoPath}
                     size="md"
                     className="h-11 w-11 shrink-0 rounded-lg"
                   />
