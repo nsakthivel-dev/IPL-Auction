@@ -44,6 +44,14 @@ const LAUNCH_STEPS = [
   "Opening cricket game",
 ];
 
+const SOLO_LAUNCH_STEPS = [
+  "Preparing auction results",
+  "Validating ten franchise squads",
+  "Transferring auction data",
+  "Creating league",
+  "League ready",
+];
+
 export function MultiplayerResults({
   snapshot,
   currentUserId,
@@ -111,9 +119,15 @@ export function MultiplayerResults({
     };
   }, [isSoloMode, snapshot.roomId, currentUserId, sessionToken]);
 
+  const activeLaunchSteps = isSoloMode ? SOLO_LAUNCH_STEPS : LAUNCH_STEPS;
+
   const handleLaunchGame = async () => {
-    if (isSoloMode) return;
-    if (invitation?.joinUrl && !isHost) {
+    if (!isSoloMode && invitation?.joinUrl && !isHost) {
+      window.location.href = invitation.joinUrl;
+      return;
+    }
+
+    if (isSoloMode && invitation?.joinUrl) {
       window.location.href = invitation.joinUrl;
       return;
     }
@@ -123,31 +137,39 @@ export function MultiplayerResults({
     setLaunchStepIdx(0);
 
     const stepTimer = setInterval(() => {
-      setLaunchStepIdx((prev) => (prev < LAUNCH_STEPS.length - 2 ? prev + 1 : prev));
+      setLaunchStepIdx((prev) => (prev < activeLaunchSteps.length - 2 ? prev + 1 : prev));
     }, 450);
 
     try {
-      const res = await fetch(
-        `/api/multiplayer/room/${encodeURIComponent(snapshot.roomId)}/launch-game`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
+      const endpoint = isSoloMode
+        ? "/api/solo/launch-game"
+        : `/api/multiplayer/room/${encodeURIComponent(snapshot.roomId)}/launch-game`;
+      const payload = isSoloMode
+        ? {
+            snapshot,
+            humanFranchiseCode: myTeamId || undefined,
+            displayName: snapshot.participants?.[0]?.displayName || "Solo Captain",
+          }
+        : {
             userId: currentUserId,
             sessionToken,
-          }),
-        }
-      );
+          };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
       const data = await res.json().catch(() => ({}));
       clearInterval(stepTimer);
 
       if (!res.ok || !data.ok) {
-        setLaunchError(data.error || "Failed to launch Cricket Game league.");
+        setLaunchError(data.error || "Failed to create league in IPL Game.");
         setLaunching(false);
         return;
       }
 
-      setLaunchStepIdx(LAUNCH_STEPS.length - 1);
+      setLaunchStepIdx(activeLaunchSteps.length - 1);
       if (data.myInvite) {
         setInvitation({
           roomId: snapshot.roomId,
@@ -165,7 +187,7 @@ export function MultiplayerResults({
       }
     } catch (err: any) {
       clearInterval(stepTimer);
-      setLaunchError(err?.message || "Unable to reach Cricket Game server.");
+      setLaunchError(err?.message || "Unable to reach IPL Game server.");
       setLaunching(false);
     }
   };
@@ -265,27 +287,31 @@ export function MultiplayerResults({
             </Link>
           )}
 
-          {!isSoloMode && (
-            <button
-              type="button"
-              onClick={handleLaunchGame}
-              disabled={launching || (!isHost && !invitation)}
-              className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] shadow-lg shadow-[#e8a838]/15 transition hover:bg-[#f2ba54] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {launching ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Gamepad2 className="h-4 w-4" />
-              )}
-              <span>
-                {invitation
+          <button
+            type="button"
+            onClick={handleLaunchGame}
+            disabled={launching || (!isSoloMode && !isHost && !invitation)}
+            className="inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10] shadow-lg shadow-[#e8a838]/15 transition hover:bg-[#f2ba54] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {launching ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Gamepad2 className="h-4 w-4" />
+            )}
+            <span>
+              {isSoloMode
+                ? invitation
+                  ? "OPEN LEAGUE IN IPL GAME"
+                  : launching
+                    ? activeLaunchSteps[launchStepIdx] || "Creating League..."
+                    : "CREATE LEAGUE IN IPL GAME"
+                : invitation
                   ? "Join Cricket Game"
                   : isHost
                     ? "Launch Game With Friends"
                     : "Waiting for Host to Launch"}
-              </span>
-            </button>
-          )}
+            </span>
+          </button>
         </div>
       </div>
 
@@ -295,8 +321,8 @@ export function MultiplayerResults({
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Preparing IPL Cricket Strategy Season...</span>
           </div>
-          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
-            {LAUNCH_STEPS.map((label, idx) => {
+          <div className={`grid gap-2 sm:grid-cols-3 ${isSoloMode ? "lg:grid-cols-5" : "lg:grid-cols-6"}`}>
+            {activeLaunchSteps.map((label, idx) => {
               const done = idx < launchStepIdx;
               const active = idx === launchStepIdx;
               return (
@@ -331,7 +357,7 @@ export function MultiplayerResults({
             <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
             <span>{launchError}</span>
           </div>
-          {isHost && (
+          {(isHost || isSoloMode) && (
             <button
               type="button"
               onClick={handleLaunchGame}
@@ -361,7 +387,7 @@ export function MultiplayerResults({
             )}
           </div>
           <div className="flex items-center gap-2.5">
-            {isHost && (
+            {(isHost || isSoloMode) && (
               <button
                 type="button"
                 onClick={handleLaunchGame}

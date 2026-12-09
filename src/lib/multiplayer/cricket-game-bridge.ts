@@ -1,6 +1,7 @@
 import crypto from "crypto";
 import { loadIplDataset } from "../data-loader";
 import { normalizeTeamCode } from "../team-config";
+import type { PublicRoomSnapshot } from "./types";
 import { persistFinalResultsIfCompleted } from "./results-store";
 import { getRoomDatabase, type StoredRoomRecord } from "./room-db";
 
@@ -351,6 +352,235 @@ export async function launchCricketGameForRoom(params: {
     joinUrl: myInvite?.joinUrl || null,
     myInvite,
     invitesCount: inviteRecords.length,
+    missingPlayerReport: responseData.missingPlayerReport || [],
+  };
+}
+
+export async function launchSoloCricketGameFromSnapshot(params: {
+  snapshot: PublicRoomSnapshot;
+  humanFranchiseCode?: string;
+  displayName?: string;
+}) {
+  const { snapshot } = params;
+  if (!snapshot || snapshot.status !== "COMPLETED") {
+    return {
+      ok: false as const,
+      status: 400,
+      error: "Complete the solo auction before creating a league in IPL Game.",
+    };
+  }
+
+  const runtimeEntries = Object.values(snapshot.runtimeMap || {});
+  if (runtimeEntries.length !== 10) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: `Expected 10 franchise squads, found ${runtimeEntries.length}.`,
+    };
+  }
+
+  const humanParticipant = snapshot.participants?.[0];
+  const rawHumanCode =
+    params.humanFranchiseCode || humanParticipant?.franchiseId || "";
+  if (!rawHumanCode) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: "Selected human franchise could not be determined from the auction session.",
+    };
+  }
+  const humanCode = normalizeTeamCode(rawHumanCode);
+  const humanDisplayName =
+    (params.displayName && params.displayName.trim()) ||
+    humanParticipant?.displayName ||
+    "Solo Captain";
+
+  const snapshotId = snapshot.roomId || `solo-${Date.now()}`;
+  const db = getRoomDatabase();
+  const existing = db.getGameIntegration(snapshotId);
+  if (existing && existing.importStatus === "COMPLETED") {
+    const invites = db.getGameInvites(snapshotId);
+    const myInvite = invites[0] || null;
+    return {
+      ok: true as const,
+      idempotent: true,
+      snapshotId,
+      leagueId: existing.cricketLeagueId,
+      roomCode: existing.cricketRoomCode,
+      joinUrl: myInvite?.joinUrl || null,
+      myInvite,
+      franchiseCount: 10,
+    };
+  }
+
+  const dataset = loadIplDataset();
+  const auctionPoolById = new Map(dataset.finalAuctionList.map((p) => [p.id, p]));
+
+  const franchisesPayload = runtimeEntries.map((fr) => {
+    const code = normalizeTeamCode(fr.franchise.shortName);
+    const retainedPlayers = (fr.retained || []).map((r) => ({
+      id: r.id,
+      name: r.name,
+      role: r.role || "Batter",
+      nationality: r.nationality || "India",
+      isOverseas: Boolean(r.isOverseas),
+      priceCr: r.salaryCr,
+      purchaseType: "RETAINED" as const,
+      battingHand: null,
+      bowlingStyle: null,
+      age: null,
+      photoPath: r.photoPath || null,
+      originalSourceData: r as unknown as Record<string, unknown>,
+    }));
+
+    const purchasedPlayers = (fr.purchased || []).map((p) => {
+      const poolMeta = auctionPoolById.get(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        role: p.role || poolMeta?.role || "Batter",
+        nationality: p.country || poolMeta?.country || "India",
+        isOverseas: Boolean(p.isOverseas),
+        priceCr: p.soldPriceCr,
+        purchaseType: "PURCHASED" as const,
+        battingHand: poolMeta?.battingHand || null,
+        bowlingStyle: poolMeta?.bowlingStyle || null,
+        age: poolMeta?.age ?? null,
+        photoPath: p.photoPath || poolMeta?.photoPath || null,
+        originalSourceData: p as unknown as Record<string, unknown>,
+      };
+    });
+
+    return {
+      franchiseCode: code,
+      name: fr.franchise.name,
+      purseTotalCr: fr.franchise.purseTotalCr,
+      purseSpentCr: fr.purseSpentCr,
+      purseRemainingCr: fr.purseRemainingCr,
+      squadSize: fr.totalPlayers,
+      overseasCount: fr.overseasCount,
+      players: [...retainedPlayers, ...purchasedPlayers],
+    };
+  });
+
+  const franchiseCodes = new Set(franchisesPayload.map((f) => f.franchiseCode));
+  if (!franchiseCodes.has(humanCode)) {
+    return {
+      ok: false as const,
+      status: 400,
+      error: `Selected franchise ${humanCode} was not found in the 10 auction squads.`,
+    };
+  }
+
+  const bots = franchisesPayload
+    .map((f) => f.franchiseCode)
+    .filter((code) => code !== humanCode)
+    .map((code) => ({ franchiseCode: code }));
+
+  const shortRef = snapshotId.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || "SOLO";
+  const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
+
+  let responseData: any;
+  try {
+    const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-auction-api-key": apiKey,
+        "Idempotency-Key": snapshotId,
+      },
+      signal: AbortSignal.timeout(25000),
+      body: JSON.stringify({
+        auctionRoomId: snapshotId,
+        auctionResultId: snapshotId,
+        snapshotId,
+        roomCode: shortRef,
+        seasonName: "TATA IPL 2027",
+        leagueName: "IPL 2027 — Auction League",
+        auctionMode: "solo",
+        completedAt: new Date().toISOString(),
+        selectedHumanFranchise: humanCode,
+        dataVersion: "2.0",
+        hostUserId: humanParticipant?.userId || "solo-user",
+        participants: [
+          {
+            auctionUserId: humanParticipant?.userId || "solo-user",
+            displayName: humanDisplayName,
+            franchiseCode: humanCode,
+            isHost: true,
+          },
+        ],
+        bots,
+        franchises: franchisesPayload,
+      }),
+    });
+
+    responseData = await res.json().catch(() => ({}));
+    if (!res.ok || !responseData?.ok) {
+      const errMsg = responseData?.error || `IPL Game returned HTTP ${res.status}`;
+      db.saveGameIntegration({
+        id: existing?.id || `agi_${crypto.randomUUID()}`,
+        auctionRoomId: snapshotId,
+        roomCode: shortRef,
+        cricketLeagueId: "",
+        cricketRoomCode: "",
+        hostUserId: humanParticipant?.userId || "solo-user",
+        importStatus: "FAILED",
+        errorMessage: errMsg,
+      });
+      return { ok: false as const, status: 502, error: errMsg };
+    }
+  } catch (err: any) {
+    const errMsg = `IPL Game server is unavailable (${apiUrl}): ${err?.message || "Connection failed"}`;
+    db.saveGameIntegration({
+      id: existing?.id || `agi_${crypto.randomUUID()}`,
+      auctionRoomId: snapshotId,
+      roomCode: shortRef,
+      cricketLeagueId: "",
+      cricketRoomCode: "",
+      hostUserId: humanParticipant?.userId || "solo-user",
+      importStatus: "FAILED",
+      errorMessage: errMsg,
+    });
+    return { ok: false as const, status: 503, error: errMsg };
+  }
+
+  db.saveGameIntegration({
+    id: responseData.integrationId || `agi_${crypto.randomUUID()}`,
+    auctionRoomId: snapshotId,
+    roomCode: shortRef,
+    cricketLeagueId: responseData.leagueId,
+    cricketRoomCode: responseData.roomCode,
+    hostUserId: humanParticipant?.userId || "solo-user",
+    importStatus: "COMPLETED",
+    dataVersion: "2.0",
+  });
+
+  const now = Date.now();
+  const inviteRecords = (responseData.participantInvites || []).map((inv: any) => ({
+    id: `inv_${crypto.randomUUID()}`,
+    auctionRoomId: snapshotId,
+    auctionUserId: inv.auctionUserId,
+    displayName: inv.displayName,
+    franchiseId: inv.franchiseCode,
+    inviteToken: inv.inviteToken,
+    joinUrl: `${publicUrl}/auction-join/${inv.inviteToken}`,
+    notifiedAt: now,
+  }));
+  db.saveGameInvites(inviteRecords);
+
+  const myInvite = inviteRecords[0] || null;
+  return {
+    ok: true as const,
+    idempotent: Boolean(responseData.idempotent),
+    snapshotId,
+    leagueId: responseData.leagueId,
+    leagueMode: responseData.leagueMode || "single_player",
+    leagueName: responseData.leagueName || "IPL 2027 — Auction League",
+    roomCode: responseData.roomCode,
+    joinUrl: myInvite?.joinUrl || null,
+    myInvite,
+    franchiseCount: franchisesPayload.length,
     missingPlayerReport: responseData.missingPlayerReport || [],
   };
 }
