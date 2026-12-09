@@ -6,6 +6,16 @@ const nextConfig: NextConfig = {
   images: {
     unoptimized: true,
   },
+  async rewrites() {
+    return {
+      beforeFiles: [
+        {
+          source: "/assets/:path*",
+          destination: "/api/assets/:path*",
+        },
+      ],
+    };
+  },
 };
 
 export default nextConfig;
