@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { loadIplDataset } from "../data-loader";
+import { getPlayerIntelligence } from "../player-intelligence";
 import { normalizeTeamCode } from "../team-config";
 import type { PublicRoomSnapshot } from "./types";
 import { persistFinalResultsIfCompleted } from "./results-store";
@@ -230,23 +231,31 @@ export async function launchCricketGameForRoom(params: {
 
   const franchisesPayload = franchiseList.map((fr) => {
     const code = normalizeTeamCode(fr.franchise.shortName);
-    const retainedPlayers = fr.retained.map((r) => ({
-      id: r.id,
-      name: r.name,
-      role: r.role || "Batter",
-      nationality: r.nationality || "India",
-      isOverseas: Boolean(r.isOverseas),
-      priceCr: r.salaryCr,
-      purchaseType: "RETAINED" as const,
-      battingHand: null,
-      bowlingStyle: null,
-      age: null,
-      photoPath: r.photoPath || null,
-      originalSourceData: r as unknown as Record<string, unknown>,
-    }));
+    const retainedPlayers = fr.retained.map((r) => {
+      const intel = getPlayerIntelligence(r.id);
+      return {
+        id: r.id,
+        name: r.name,
+        role: r.role || "Batter",
+        nationality: r.nationality || "India",
+        isOverseas: Boolean(r.isOverseas),
+        priceCr: r.salaryCr,
+        purchaseType: "RETAINED" as const,
+        battingHand: null,
+        bowlingStyle: null,
+        age: null,
+        photoPath: r.photoPath || null,
+        ovr: intel?.ovr ?? null,
+        primaryTrait: intel?.primaryTrait ?? null,
+        secondaryTrait: intel?.secondaryTrait ?? null,
+        weakness: intel?.weakness ?? null,
+        originalSourceData: r as unknown as Record<string, unknown>,
+      };
+    });
 
     const purchasedPlayers = fr.purchased.map((p) => {
       const poolMeta = auctionPoolById.get(p.id);
+      const intel = getPlayerIntelligence(p.id);
       return {
         id: p.id,
         name: p.name,
@@ -259,6 +268,10 @@ export async function launchCricketGameForRoom(params: {
         bowlingStyle: poolMeta?.bowlingStyle || null,
         age: poolMeta?.age ?? null,
         photoPath: p.photoPath || poolMeta?.photoPath || null,
+        ovr: intel?.ovr ?? null,
+        primaryTrait: intel?.primaryTrait ?? null,
+        secondaryTrait: intel?.secondaryTrait ?? null,
+        weakness: intel?.weakness ?? null,
         originalSourceData: p as unknown as Record<string, unknown>,
       };
     });
@@ -449,23 +462,31 @@ export async function launchSoloCricketGameFromSnapshot(params: {
 
   const franchisesPayload = runtimeEntries.map((fr) => {
     const code = normalizeTeamCode(fr.franchise.shortName);
-    const retainedPlayers = (fr.retained || []).map((r) => ({
-      id: r.id,
-      name: r.name,
-      role: r.role || "Batter",
-      nationality: r.nationality || "India",
-      isOverseas: Boolean(r.isOverseas),
-      priceCr: r.salaryCr,
-      purchaseType: "RETAINED" as const,
-      battingHand: null,
-      bowlingStyle: null,
-      age: null,
-      photoPath: r.photoPath || null,
-      originalSourceData: r as unknown as Record<string, unknown>,
-    }));
+    const retainedPlayers = (fr.retained || []).map((r) => {
+      const intel = getPlayerIntelligence(r.id);
+      return {
+        id: r.id,
+        name: r.name,
+        role: r.role || "Batter",
+        nationality: r.nationality || "India",
+        isOverseas: Boolean(r.isOverseas),
+        priceCr: r.salaryCr,
+        purchaseType: "RETAINED" as const,
+        battingHand: null,
+        bowlingStyle: null,
+        age: null,
+        photoPath: r.photoPath || null,
+        ovr: intel?.ovr ?? null,
+        primaryTrait: intel?.primaryTrait ?? null,
+        secondaryTrait: intel?.secondaryTrait ?? null,
+        weakness: intel?.weakness ?? null,
+        originalSourceData: r as unknown as Record<string, unknown>,
+      };
+    });
 
     const purchasedPlayers = (fr.purchased || []).map((p) => {
       const poolMeta = auctionPoolById.get(p.id);
+      const intel = getPlayerIntelligence(p.id);
       return {
         id: p.id,
         name: p.name,
@@ -478,6 +499,10 @@ export async function launchSoloCricketGameFromSnapshot(params: {
         bowlingStyle: poolMeta?.bowlingStyle || null,
         age: poolMeta?.age ?? null,
         photoPath: p.photoPath || poolMeta?.photoPath || null,
+        ovr: intel?.ovr ?? null,
+        primaryTrait: intel?.primaryTrait ?? null,
+        secondaryTrait: intel?.secondaryTrait ?? null,
+        weakness: intel?.weakness ?? null,
         originalSourceData: p as unknown as Record<string, unknown>,
       };
     });
