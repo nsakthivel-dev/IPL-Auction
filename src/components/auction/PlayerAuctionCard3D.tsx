@@ -155,38 +155,49 @@ export function PlayerAuctionCard3D({
                   </span>
                 </div>
 
-                <h2 className="font-display break-words text-2xl font-black uppercase leading-[1.05] tracking-tight text-[#f5f2eb] sm:text-3xl">
+                <h2
+                  title={player.name}
+                  className="font-display break-words text-[clamp(1.25rem,1.8vw,1.75rem)] font-black uppercase leading-[1.08] tracking-tight text-[#f5f2eb]"
+                >
                   {player.name}
                 </h2>
 
-                <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-white/[0.08] pt-2 text-xs">
+                <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 border-t border-white/[0.08] pt-2 text-xs">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-slate-500">
                       Batting
                     </div>
-                    <div className="mt-0.5 truncate font-semibold text-slate-200">
+                    <div
+                      title={player.battingHand || "N/A"}
+                      className="mt-0.5 truncate font-semibold text-slate-200"
+                    >
                       {player.battingHand || "N/A"}
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-slate-500">
                       Bowling
                     </div>
-                    <div className="mt-0.5 truncate font-semibold text-slate-200">
+                    <div
+                      title={player.bowlingStyle || "None"}
+                      className="mt-0.5 truncate font-semibold text-slate-200"
+                    >
                       {player.bowlingStyle || "None"}
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-slate-500">
                       Age
                     </div>
-                    <div className="mt-0.5 font-semibold text-slate-200">{player.age} yrs</div>
+                    <div className="mt-0.5 whitespace-nowrap font-semibold tabular-nums text-slate-200">
+                      {player.age} yrs
+                    </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    <div className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-wider text-slate-500">
                       Lot #
                     </div>
-                    <div className="mt-0.5 font-mono font-semibold text-slate-300">
+                    <div className="mt-0.5 whitespace-nowrap font-mono font-semibold tabular-nums text-slate-300">
                       #{player.srNo}
                     </div>
                   </div>
@@ -195,27 +206,27 @@ export function PlayerAuctionCard3D({
             </div>
 
             {/* Bottom Bid Bar */}
-            <div className="grid grid-cols-3 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#070a12]/90 px-3 py-2">
+            <div className="grid grid-cols-3 items-center gap-2 rounded-lg border border-white/[0.1] bg-[#070a12]/90 px-2.5 py-2 sm:px-3">
               <div className="min-w-0">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   Base Price
                 </div>
-                <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-slate-200">
+                <div className="mt-0.5 whitespace-nowrap font-mono text-xs font-bold tabular-nums text-slate-200 sm:text-sm">
                   {formatCr(player.reservePriceCr)}
                 </div>
               </div>
 
-              <div key={`card-bid-${bidCount}`} className={bidCount > 0 ? "animate-bid-pulse" : ""}>
-                <div className="text-[10px] font-bold uppercase tracking-wider text-amber-400">
+              <div key={`card-bid-${bidCount}`} className={`min-w-0 ${bidCount > 0 ? "animate-bid-pulse" : ""}`}>
+                <div className="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-amber-400">
                   {currentBidCr !== null ? "Current Bid" : "Opening At"}
                 </div>
-                <div className="mt-0.5 font-mono text-lg font-black tabular-nums text-amber-400 sm:text-xl">
+                <div className="mt-0.5 whitespace-nowrap font-mono text-[clamp(0.95rem,1.25vw,1.2rem)] font-black tabular-nums text-amber-400">
                   {formatCr(displayBidCr)}
                 </div>
               </div>
 
               <div className="min-w-0 text-right">
-                <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                <div className="whitespace-nowrap text-[9px] font-bold uppercase tracking-wider text-slate-400">
                   Leading
                 </div>
                 {leaderTeamId ? (
@@ -232,7 +243,7 @@ export function PlayerAuctionCard3D({
                     </span>
                   </div>
                 ) : (
-                  <div className="mt-1 text-[11px] font-semibold text-slate-500">
+                  <div className="mt-0.5 whitespace-nowrap text-[11px] font-semibold text-slate-500">
                     Awaiting Bid
                   </div>
                 )}

@@ -769,10 +769,10 @@ export function MultiplayerAuctionFloor({
                       <button
                         onClick={() => onBid(crypto.randomUUID())}
                         disabled={!userValidation.allowed || lot.resolved}
-                        className="inline-flex items-center gap-2 bg-amber-400 px-5 py-2 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500 2xl:px-6 2xl:py-2.5"
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap bg-amber-400 px-4 py-2 text-xs font-black uppercase tracking-wider text-slate-950 transition hover:bg-amber-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                       >
-                        <Gavel className="h-4 w-4" />
-                        BID {formatCr(nextBidCr)}
+                        <Gavel className="h-3.5 w-3.5 shrink-0" />
+                        <span>BID {formatCr(nextBidCr)}</span>
                       </button>
 
                       <button
@@ -785,10 +785,10 @@ export function MultiplayerAuctionFloor({
                           lot.leaderTeamId === userTeamId ||
                           lot.withdrawnTeams.includes(userTeamId)
                         }
-                        className="inline-flex items-center gap-1.5 border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-700 disabled:opacity-40 2xl:px-4 2xl:py-2.5"
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                       >
-                        <XCircle className="h-4 w-4 text-rose-400" />
-                        WITHDRAW
+                        <XCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                        <span>WITHDRAW</span>
                       </button>
 
                       <button
@@ -803,10 +803,10 @@ export function MultiplayerAuctionFloor({
                             ? lot.withdrawnTeams.includes(userTeamId)
                             : userSkippedCurrent)
                         }
-                        className="inline-flex items-center gap-1.5 border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40 2xl:px-4 2xl:py-2.5"
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/25 disabled:opacity-40"
                       >
-                        <SkipForward className="h-4 w-4 text-amber-400" />
-                        SKIP THIS PLAYER
+                        <SkipForward className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span>SKIP THIS PLAYER</span>
                       </button>
 
                       {!isSoloMode && totalHumans > 0 && !isWaitingToStart && !isAiOnlySet && (
@@ -913,7 +913,7 @@ export function MultiplayerAuctionFloor({
                           </span>
                         )}
                       </div>
-                      <div className="truncate font-mono text-[10px] tabular-nums text-slate-400">
+                      <div className="whitespace-nowrap font-mono text-[10px] tabular-nums text-slate-400">
                         {st.totalPlayers}/25 • {st.overseasSlots} OS
                         {info.lastBidCr !== null && (
                           <span className="ml-1.5 font-bold text-emerald-300">
@@ -926,12 +926,12 @@ export function MultiplayerAuctionFloor({
 
                   <div className="shrink-0 text-right">
                     <span
-                      className={`inline-block px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider leading-none ${COMP_BADGE[info.status]
+                      className={`inline-block whitespace-nowrap px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider leading-none ${COMP_BADGE[info.status]
                         }`}
                     >
                       {info.status}
                     </span>
-                    <div className="mt-0.5 font-mono text-[11px] font-bold tabular-nums leading-none text-amber-400">
+                    <div className="mt-0.5 whitespace-nowrap font-mono text-[11px] font-bold tabular-nums leading-none text-amber-400">
                       {formatCr(st.purseRemainingCr)}
                     </div>
                   </div>

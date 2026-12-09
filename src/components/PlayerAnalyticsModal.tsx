@@ -246,8 +246,8 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
                   key={item.label}
                   className="min-w-0 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5"
                 >
-                  <div className="break-words text-[11px] leading-snug text-slate-400">{item.label}</div>
-                  <div className="mt-1 text-base font-bold tabular-nums text-white">
+                  <div className="whitespace-nowrap text-[10px] uppercase tracking-wider text-slate-400">{item.label}</div>
+                  <div className="mt-1 whitespace-nowrap text-base font-bold tabular-nums text-white">
                     {item.val !== null && item.val !== undefined ? item.val : "—"}
                   </div>
                 </div>
