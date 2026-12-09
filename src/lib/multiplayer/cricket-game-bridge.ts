@@ -24,6 +24,27 @@ export function getCricketGameConfig() {
   return { apiUrl, publicUrl, apiKey };
 }
 
+async function queryRemoteHandoffStatus(apiUrl: string, apiKey: string, auctionRoomId: string) {
+  try {
+    const res = await fetch(
+      `${apiUrl}/api/auction/handoff-status/${encodeURIComponent(auctionRoomId)}`,
+      {
+        method: "GET",
+        headers: { "x-auction-api-key": apiKey },
+        signal: AbortSignal.timeout(15000),
+      }
+    );
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => null);
+    if (data?.ok && data?.launched && data?.leagueId) {
+      return data;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function getSocketIo(): any | null {
   return (globalThis as any).__iplAuctionSocketIo || null;
 }
@@ -256,56 +277,66 @@ export async function launchCricketGameForRoom(params: {
 
   const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
 
-  let responseData: any;
-  try {
-    const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-auction-api-key": apiKey,
-        "Idempotency-Key": room.roomId,
-      },
-      body: JSON.stringify({
-        auctionRoomId: room.roomId,
-        auctionResultId: results.auctionId,
-        roomCode: room.roomCode,
-        seasonName: "TATA IPL 2027",
-        dataVersion: "1.0",
-        hostUserId: room.hostUserId,
-        participants: humanParticipants,
-        bots,
-        franchises: franchisesPayload,
-      }),
-    });
-
-    responseData = await res.json().catch(() => ({}));
-    if (!res.ok || !responseData?.ok) {
-      const errMsg = responseData?.error || `Cricket Game returned HTTP ${res.status}`;
-      db.saveGameIntegration({
-        id: existing?.id || `agi_${crypto.randomUUID()}`,
-        auctionRoomId: room.roomId,
-        roomCode: room.roomCode,
-        cricketLeagueId: "",
-        cricketRoomCode: "",
-        hostUserId: room.hostUserId,
-        importStatus: "FAILED",
-        errorMessage: errMsg,
+  // Check destination status first in case a previous timed-out request already succeeded
+  let responseData: any = await queryRemoteHandoffStatus(apiUrl, apiKey, room.roomId);
+  if (!responseData) {
+    try {
+      const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-auction-api-key": apiKey,
+          "Idempotency-Key": room.roomId,
+        },
+        signal: AbortSignal.timeout(90000),
+        body: JSON.stringify({
+          auctionRoomId: room.roomId,
+          auctionResultId: results.auctionId,
+          roomCode: room.roomCode,
+          seasonName: "TATA IPL 2027",
+          dataVersion: "1.0",
+          hostUserId: room.hostUserId,
+          participants: humanParticipants,
+          bots,
+          franchises: franchisesPayload,
+        }),
       });
-      return { ok: false as const, status: 502, error: errMsg };
+
+      responseData = await res.json().catch(() => ({}));
+      if (!res.ok || !responseData?.ok) {
+        const errMsg = responseData?.error || `Cricket Game returned HTTP ${res.status}`;
+        db.saveGameIntegration({
+          id: existing?.id || `agi_${crypto.randomUUID()}`,
+          auctionRoomId: room.roomId,
+          roomCode: room.roomCode,
+          cricketLeagueId: "",
+          cricketRoomCode: "",
+          hostUserId: room.hostUserId,
+          importStatus: "FAILED",
+          errorMessage: errMsg,
+        });
+        return { ok: false as const, status: 502, error: errMsg };
+      }
+    } catch (err: any) {
+      // Recover if IPL Game completed creation right as the connection timed out
+      const recovered = await queryRemoteHandoffStatus(apiUrl, apiKey, room.roomId);
+      if (recovered) {
+        responseData = recovered;
+      } else {
+        const errMsg = `Cricket Game server is unavailable (${apiUrl}): ${err?.message || "Connection failed"}`;
+        db.saveGameIntegration({
+          id: existing?.id || `agi_${crypto.randomUUID()}`,
+          auctionRoomId: room.roomId,
+          roomCode: room.roomCode,
+          cricketLeagueId: "",
+          cricketRoomCode: "",
+          hostUserId: room.hostUserId,
+          importStatus: "FAILED",
+          errorMessage: errMsg,
+        });
+        return { ok: false as const, status: 503, error: errMsg };
+      }
     }
-  } catch (err: any) {
-    const errMsg = `Cricket Game server is unavailable (${apiUrl}): ${err?.message || "Connection failed"}`;
-    db.saveGameIntegration({
-      id: existing?.id || `agi_${crypto.randomUUID()}`,
-      auctionRoomId: room.roomId,
-      roomCode: room.roomCode,
-      cricketLeagueId: "",
-      cricketRoomCode: "",
-      hostUserId: room.hostUserId,
-      importStatus: "FAILED",
-      errorMessage: errMsg,
-    });
-    return { ok: false as const, status: 503, error: errMsg };
   }
 
   db.saveGameIntegration({
@@ -480,69 +511,78 @@ export async function launchSoloCricketGameFromSnapshot(params: {
   const shortRef = snapshotId.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || "SOLO";
   const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
 
-  let responseData: any;
-  try {
-    const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-auction-api-key": apiKey,
-        "Idempotency-Key": snapshotId,
-      },
-      signal: AbortSignal.timeout(25000),
-      body: JSON.stringify({
-        auctionRoomId: snapshotId,
-        auctionResultId: snapshotId,
-        snapshotId,
-        roomCode: shortRef,
-        seasonName: "TATA IPL 2027",
-        leagueName: "IPL 2027 — Auction League",
-        auctionMode: "solo",
-        completedAt: new Date().toISOString(),
-        selectedHumanFranchise: humanCode,
-        dataVersion: "2.0",
-        hostUserId: humanParticipant?.userId || "solo-user",
-        participants: [
-          {
-            auctionUserId: humanParticipant?.userId || "solo-user",
-            displayName: humanDisplayName,
-            franchiseCode: humanCode,
-            isHost: true,
-          },
-        ],
-        bots,
-        franchises: franchisesPayload,
-      }),
-    });
-
-    responseData = await res.json().catch(() => ({}));
-    if (!res.ok || !responseData?.ok) {
-      const errMsg = responseData?.error || `IPL Game returned HTTP ${res.status}`;
-      db.saveGameIntegration({
-        id: existing?.id || `agi_${crypto.randomUUID()}`,
-        auctionRoomId: snapshotId,
-        roomCode: shortRef,
-        cricketLeagueId: "",
-        cricketRoomCode: "",
-        hostUserId: humanParticipant?.userId || "solo-user",
-        importStatus: "FAILED",
-        errorMessage: errMsg,
+  // Check destination status first in case a previous timed-out request already succeeded
+  let responseData: any = await queryRemoteHandoffStatus(apiUrl, apiKey, snapshotId);
+  if (!responseData) {
+    try {
+      const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-auction-api-key": apiKey,
+          "Idempotency-Key": snapshotId,
+        },
+        signal: AbortSignal.timeout(90000),
+        body: JSON.stringify({
+          auctionRoomId: snapshotId,
+          auctionResultId: snapshotId,
+          snapshotId,
+          roomCode: shortRef,
+          seasonName: "TATA IPL 2027",
+          leagueName: "IPL 2027 — Auction League",
+          auctionMode: "solo",
+          completedAt: new Date().toISOString(),
+          selectedHumanFranchise: humanCode,
+          dataVersion: "2.0",
+          hostUserId: humanParticipant?.userId || "solo-user",
+          participants: [
+            {
+              auctionUserId: humanParticipant?.userId || "solo-user",
+              displayName: humanDisplayName,
+              franchiseCode: humanCode,
+              isHost: true,
+            },
+          ],
+          bots,
+          franchises: franchisesPayload,
+        }),
       });
-      return { ok: false as const, status: 502, error: errMsg };
+
+      responseData = await res.json().catch(() => ({}));
+      if (!res.ok || !responseData?.ok) {
+        const errMsg = responseData?.error || `IPL Game returned HTTP ${res.status}`;
+        db.saveGameIntegration({
+          id: existing?.id || `agi_${crypto.randomUUID()}`,
+          auctionRoomId: snapshotId,
+          roomCode: shortRef,
+          cricketLeagueId: "",
+          cricketRoomCode: "",
+          hostUserId: humanParticipant?.userId || "solo-user",
+          importStatus: "FAILED",
+          errorMessage: errMsg,
+        });
+        return { ok: false as const, status: 502, error: errMsg };
+      }
+    } catch (err: any) {
+      // Recover if IPL Game completed creation right as the connection timed out
+      const recovered = await queryRemoteHandoffStatus(apiUrl, apiKey, snapshotId);
+      if (recovered) {
+        responseData = recovered;
+      } else {
+        const errMsg = `IPL Game server is unavailable (${apiUrl}): ${err?.message || "Connection failed"}`;
+        db.saveGameIntegration({
+          id: existing?.id || `agi_${crypto.randomUUID()}`,
+          auctionRoomId: snapshotId,
+          roomCode: shortRef,
+          cricketLeagueId: "",
+          cricketRoomCode: "",
+          hostUserId: humanParticipant?.userId || "solo-user",
+          importStatus: "FAILED",
+          errorMessage: errMsg,
+        });
+        return { ok: false as const, status: 503, error: errMsg };
+      }
     }
-  } catch (err: any) {
-    const errMsg = `IPL Game server is unavailable (${apiUrl}): ${err?.message || "Connection failed"}`;
-    db.saveGameIntegration({
-      id: existing?.id || `agi_${crypto.randomUUID()}`,
-      auctionRoomId: snapshotId,
-      roomCode: shortRef,
-      cricketLeagueId: "",
-      cricketRoomCode: "",
-      hostUserId: humanParticipant?.userId || "solo-user",
-      importStatus: "FAILED",
-      errorMessage: errMsg,
-    });
-    return { ok: false as const, status: 503, error: errMsg };
   }
 
   db.saveGameIntegration({

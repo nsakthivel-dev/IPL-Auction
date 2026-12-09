@@ -36,20 +36,19 @@ interface CricketInviteNotification {
 }
 
 const LAUNCH_STEPS = [
-  "Validating auction",
-  "Preparing squads",
-  "Importing players",
-  "Creating private league",
-  "Notifying participants",
-  "Opening cricket game",
+  "Preparing auction data",
+  "Connecting to IPL Game",
+  "Waiting for authentication",
+  "Creating league",
+  "League created successfully",
 ];
 
 const SOLO_LAUNCH_STEPS = [
-  "Preparing auction results",
-  "Validating ten franchise squads",
-  "Transferring auction data",
+  "Preparing auction data",
+  "Connecting to IPL Game",
+  "Waiting for authentication",
   "Creating league",
-  "League ready",
+  "League created successfully",
 ];
 
 export function MultiplayerResults({
@@ -303,12 +302,14 @@ export function MultiplayerResults({
                 ? invitation
                   ? "OPEN LEAGUE IN IPL GAME"
                   : launching
-                    ? activeLaunchSteps[launchStepIdx] || "Creating League..."
-                    : "CREATE LEAGUE IN IPL GAME"
+                    ? activeLaunchSteps[launchStepIdx] || "Connecting to IPL Game..."
+                    : "PLAY WITH THIS AUCTION IN IPL GAME"
                 : invitation
                   ? "Join Cricket Game"
                   : isHost
-                    ? "Launch Game With Friends"
+                    ? launching
+                      ? activeLaunchSteps[launchStepIdx] || "Creating league..."
+                      : "CREATE IPL GAME LEAGUE"
                     : "Waiting for Host to Launch"}
             </span>
           </button>
@@ -321,7 +322,7 @@ export function MultiplayerResults({
             <Loader2 className="h-4 w-4 animate-spin" />
             <span>Preparing IPL Cricket Strategy Season...</span>
           </div>
-          <div className={`grid gap-2 sm:grid-cols-3 ${isSoloMode ? "lg:grid-cols-5" : "lg:grid-cols-6"}`}>
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-5">
             {activeLaunchSteps.map((label, idx) => {
               const done = idx < launchStepIdx;
               const active = idx === launchStepIdx;
