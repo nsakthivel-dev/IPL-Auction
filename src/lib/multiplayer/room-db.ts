@@ -62,6 +62,7 @@ class MultiplayerRoomDatabase {
         max_humans INTEGER NOT NULL DEFAULT 8,
         visibility TEXT NOT NULL DEFAULT 'PRIVATE',
         pace_mode TEXT NOT NULL DEFAULT 'realistic',
+        auction_type TEXT NOT NULL DEFAULT 'normal',
         state_json TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
@@ -145,6 +146,11 @@ class MultiplayerRoomDatabase {
     } catch {
       // Column already exists
     }
+    try {
+      this.db.exec("ALTER TABLE rooms ADD COLUMN auction_type TEXT NOT NULL DEFAULT 'normal'");
+    } catch {
+      // Column already exists
+    }
   }
 
   saveAuctionResultOnce(result: FinalAuctionResultsPayload) {
@@ -184,8 +190,8 @@ class MultiplayerRoomDatabase {
       this.db
         .prepare(
           `INSERT INTO rooms (
-            room_id, room_code, host_user_id, status, max_humans, visibility, pace_mode, state_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            room_id, room_code, host_user_id, status, max_humans, visibility, pace_mode, auction_type, state_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(room_id) DO UPDATE SET
             room_code = excluded.room_code,
             host_user_id = excluded.host_user_id,
@@ -193,6 +199,7 @@ class MultiplayerRoomDatabase {
             max_humans = excluded.max_humans,
             visibility = excluded.visibility,
             pace_mode = excluded.pace_mode,
+            auction_type = excluded.auction_type,
             state_json = excluded.state_json,
             updated_at = excluded.updated_at`
         )
@@ -204,6 +211,7 @@ class MultiplayerRoomDatabase {
           room.maxHumans,
           room.visibility,
           room.paceMode,
+          room.auctionType ?? "normal",
           room.auctionState ? JSON.stringify(room.auctionState) : null,
           room.createdAt,
           room.updatedAt
@@ -275,6 +283,7 @@ class MultiplayerRoomDatabase {
       max_humans: number;
       visibility: "PRIVATE";
       pace_mode: SimulationPace;
+      auction_type?: string | null;
       state_json: string | null;
       created_at: number;
       updated_at: number;
@@ -319,15 +328,28 @@ class MultiplayerRoomDatabase {
         }>
       ).reverse();
 
+      const parsedState = row.state_json
+        ? (JSON.parse(row.state_json) as MultiplayerAuctionState)
+        : null;
+      const inferredMega = Boolean(
+        parsedState &&
+          (parsedState.queueIds?.some((id) => id.startsWith("legend-")) ||
+            (parsedState.queueIds?.length ?? 0) > 400 ||
+            parsedState.purchased?.some((p) => p.isLegend || p.poolType === "LEGEND_POOL"))
+      );
+      const auctionType: "normal" | "mega" =
+        row.auction_type === "mega" || inferredMega ? "mega" : "normal";
+
       return {
         roomId: row.room_id,
         roomCode: row.room_code,
+        auctionType,
         hostUserId: row.host_user_id,
         status: row.status,
         maxHumans: row.max_humans,
         visibility: row.visibility,
         paceMode: row.pace_mode,
-        auctionState: row.state_json ? JSON.parse(row.state_json) : null,
+        auctionState: parsedState,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         participants: partRows.map((p) => ({

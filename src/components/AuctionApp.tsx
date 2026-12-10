@@ -26,6 +26,7 @@ import { runBackgroundAuction } from "@/lib/ai/background-auction";
 import type { AuctionPlayer, PurchasedPlayer } from "@/lib/types";
 import { AuctionFloor } from "./AuctionFloor";
 import { LiveSquadsView } from "./LiveSquadsView";
+import { MegaAuctionSetsView } from "./MegaAuctionSetsView";
 import { PlayerPoolView } from "./PlayerPoolView";
 import { MultiplayerResults } from "./multiplayer/MultiplayerResults";
 import { PlayerAnalyticsModal, type InspectablePlayer } from "./PlayerAnalyticsModal";
@@ -832,6 +833,23 @@ export function AuctionApp({
             auctionId={`solo-${sessionId}`}
             initialTeamId={selectedTeamId}
             ownerByTeam={{ [selectedTeamId]: "You (Solo)" }}
+          />
+        ) : auctionType === "mega" ? (
+          <MegaAuctionSetsView
+            auctionList={dataset.finalAuctionList}
+            purchasedPlayers={purchasedPlayers}
+            unsoldPool={unsoldPool}
+            currentAuctionPlayerId={
+              auctionStarted ? auctionQueue[currentIndex]?.id ?? null : null
+            }
+            activeSetNo={
+              auctionStarted && auctionQueue[currentIndex]
+                ? auctionQueue[currentIndex].setNo
+                : null
+            }
+            isCompleted={isAuctionCompleted}
+            onInspectPlayer={setInspectedPlayer}
+            onReturnToFloor={() => setActiveTab("auction")}
           />
         ) : (
           <PlayerPoolView

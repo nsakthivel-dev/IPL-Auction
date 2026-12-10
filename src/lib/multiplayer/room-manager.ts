@@ -107,6 +107,27 @@ export class MultiplayerRoomManager {
     this.hydrateFromDatabase();
   }
 
+  getRoomAuctionType(roomId: string): "normal" | "mega" {
+    const room = this.rooms.get(roomId);
+    return room?.auctionType === "mega" ? "mega" : "normal";
+  }
+
+  private validateMegaSetSequence(finalAuctionList: AuctionPlayer[]): {
+    ok: boolean;
+    error?: string;
+  } {
+    const legInd = finalAuctionList.filter((p) => p.setNo === 1 && p.setCode === "LEG-IND");
+    const legOvs = finalAuctionList.filter((p) => p.setNo === 2 && p.setCode === "LEG-OVS");
+    if (legInd.length === 0 || legOvs.length === 0) {
+      return {
+        ok: false,
+        error:
+          "Mega Auction configuration error: Legend Set (Set 01 LEG-IND / Set 02 LEG-OVS) is empty or missing. Cannot start auction.",
+      };
+    }
+    return { ok: true };
+  }
+
   private getRoomDataset(room: StoredRoomRecord) {
     if (room.auctionType === "mega") {
       return {
@@ -858,6 +879,12 @@ export class MultiplayerRoomManager {
     }
 
     const ds = this.getRoomDataset(room);
+    if (ds.auctionType === "mega") {
+      const seqCheck = this.validateMegaSetSequence(ds.finalAuctionList);
+      if (!seqCheck.ok) {
+        return { ok: false, error: seqCheck.error! };
+      }
+    }
     const queue = buildSetOrderedQueue(ds.finalAuctionList);
     const firstPlayer = queue[0] ?? null;
     const initLot = {
@@ -909,6 +936,12 @@ export class MultiplayerRoomManager {
     }
 
     const ds = this.getRoomDataset(room);
+    if (ds.auctionType === "mega") {
+      const seqCheck = this.validateMegaSetSequence(ds.finalAuctionList);
+      if (!seqCheck.ok) {
+        return { ok: false, error: seqCheck.error! };
+      }
+    }
     if (room.status === "STARTING" && room.auctionState && room.auctionState.queueIds.length > 0) {
       const firstId = room.auctionState.queueIds[0];
       const firstPlayer = firstId ? ds.playerById.get(firstId) ?? null : null;
@@ -2837,6 +2870,34 @@ export class MultiplayerRoomManager {
       }
     }
 
+    const orderedSetNos: number[] = [];
+    const setMetaByNo = new Map<number, { setCode: string; setName: string }>();
+    for (const p of ds.finalAuctionList) {
+      if (!setMetaByNo.has(p.setNo)) {
+        orderedSetNos.push(p.setNo);
+        setMetaByNo.set(p.setNo, {
+          setCode: p.setCode,
+          setName: p.setName || getOfficialSetCategory(p.setCode),
+        });
+      }
+    }
+    orderedSetNos.sort((a, b) => a - b);
+
+    const activeSetNo = currentPlayer?.setNo ?? null;
+    const activeMeta = activeSetNo !== null ? setMetaByNo.get(activeSetNo) : undefined;
+    const activeSetPos = activeSetNo !== null ? orderedSetNos.indexOf(activeSetNo) : -1;
+    const nextSetNo =
+      activeSetPos >= 0 && activeSetPos + 1 < orderedSetNos.length
+        ? orderedSetNos[activeSetPos + 1]
+        : null;
+    const nextMeta = nextSetNo !== null ? setMetaByNo.get(nextSetNo) : undefined;
+    const completedSetNos =
+      activeSetPos > 0
+        ? orderedSetNos.slice(0, activeSetPos)
+        : room.status === "COMPLETED"
+          ? orderedSetNos
+          : [];
+
     return {
       roomId: room.roomId,
       roomCode: room.roomCode,
@@ -2881,6 +2942,14 @@ export class MultiplayerRoomManager {
       aiOnlySetNo: st?.aiOnlySetNo ?? null,
       aiOnlySetCode: st?.aiOnlySetCode ?? null,
       aiOnlySetName: st?.aiOnlySetName ?? null,
+      activeSetNo,
+      activeSetCode: activeMeta?.setCode ?? currentPlayer?.setCode ?? null,
+      activeSetName: activeMeta?.setName ?? currentPlayer?.setName ?? null,
+      nextSetNo,
+      nextSetCode: nextMeta?.setCode ?? null,
+      nextSetName: nextMeta?.setName ?? null,
+      completedSetNos,
+      setProgressionVersion: (st?.currentIndex ?? 0) + purchased.length + (st?.unsoldIds.length ?? 0),
       userSkippedTeams: st?.userSkippedTeams ?? [],
       skipPoll: this.activePolls.get(room.roomId) ?? null,
       endPoll: this.endPolls.get(room.roomId) ?? null,

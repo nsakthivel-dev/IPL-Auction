@@ -19,6 +19,7 @@ import type {
   TradedPlayer,
 } from "@/lib/types";
 import { LiveSquadsView } from "../LiveSquadsView";
+import { MegaAuctionSetsView } from "../MegaAuctionSetsView";
 import { PlayerAnalyticsModal, type InspectablePlayer } from "../PlayerAnalyticsModal";
 import { PlayerPoolView } from "../PlayerPoolView";
 import { MultiplayerLobby } from "./MultiplayerLobby";
@@ -29,6 +30,7 @@ type RoomFloorTab = "floor" | "squads" | "sets";
 
 interface Props {
   roomId: string;
+  initialAuctionType?: "normal" | "mega";
   playerStatistics: Record<string, PlayerStatistics>;
   finalAuctionList: AuctionPlayer[];
   retainedPlayers: RetainedPlayer[];
@@ -38,6 +40,7 @@ interface Props {
 
 export function MultiplayerRoomClient({
   roomId,
+  initialAuctionType = "normal",
   playerStatistics,
   finalAuctionList,
   retainedPlayers,
@@ -409,19 +412,34 @@ export function MultiplayerRoomClient({
         )}
 
         {isFloorPhase && activeTab === "sets" && (
-          <PlayerPoolView
-            auctionList={finalAuctionList}
-            retainedPlayers={retainedPlayers}
-            releasedPlayers={releasedPlayers}
-            tradedPlayers={tradedPlayers}
-            purchasedPlayers={snapshot.purchasedPlayers}
-            unsoldPool={unsoldPoolPlayers}
-            skippedIds={snapshot.skippedIds ?? []}
-            notAuctionedIds={snapshot.notAuctionedIds ?? []}
-            currentAuctionPlayerId={snapshot.currentPlayer?.id ?? null}
-            activeSetNo={snapshot.currentPlayer?.setNo ?? null}
-            onInspectPlayer={setInspectedPlayer}
-          />
+          (snapshot.auctionType ?? initialAuctionType) === "mega" ? (
+            <MegaAuctionSetsView
+              auctionList={finalAuctionList}
+              purchasedPlayers={snapshot.purchasedPlayers}
+              unsoldPool={unsoldPoolPlayers}
+              skippedIds={snapshot.skippedIds ?? []}
+              currentAuctionPlayerId={snapshot.currentPlayer?.id ?? null}
+              activeSetNo={snapshot.activeSetNo ?? snapshot.currentPlayer?.setNo ?? null}
+              nextSetNo={snapshot.nextSetNo ?? null}
+              completedSetNos={snapshot.completedSetNos}
+              onInspectPlayer={setInspectedPlayer}
+              onReturnToFloor={() => setActiveTab("floor")}
+            />
+          ) : (
+            <PlayerPoolView
+              auctionList={finalAuctionList}
+              retainedPlayers={retainedPlayers}
+              releasedPlayers={releasedPlayers}
+              tradedPlayers={tradedPlayers}
+              purchasedPlayers={snapshot.purchasedPlayers}
+              unsoldPool={unsoldPoolPlayers}
+              skippedIds={snapshot.skippedIds ?? []}
+              notAuctionedIds={snapshot.notAuctionedIds ?? []}
+              currentAuctionPlayerId={snapshot.currentPlayer?.id ?? null}
+              activeSetNo={snapshot.currentPlayer?.setNo ?? null}
+              onInspectPlayer={setInspectedPlayer}
+            />
+          )
         )}
 
         {snapshot.status === "COMPLETED" && (
