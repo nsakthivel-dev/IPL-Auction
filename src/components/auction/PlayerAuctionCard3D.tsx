@@ -41,7 +41,7 @@ export function PlayerAuctionCard3D({
     setTilt({ rx: 0, ry: 0 });
   }, [player.id]);
 
-  const intel = getPlayerIntelligence(player.id);
+  const intel = getPlayerIntelligence(player.id, player.name);
   const rarity = getCardRarity(intel?.ovr);
   const flag = getCountryFlag(player.country);
   const displayBidCr = currentBidCr ?? player.reservePriceCr;

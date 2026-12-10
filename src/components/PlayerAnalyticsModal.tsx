@@ -28,7 +28,7 @@ export function PlayerAnalyticsModal({ player, stats, onClose }: Props) {
   const name = player.data.name;
   const playerId = player.data.id;
   const photoPath = "photoPath" in player.data ? player.data.photoPath : null;
-  const intel = getPlayerIntelligence(playerId);
+  const intel = getPlayerIntelligence(playerId, name);
   const isOverseas = player.data.isOverseas;
   const role = player.data.role;
 

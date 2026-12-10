@@ -1,4 +1,5 @@
 import correctedIntel from "../../IPL_498_Player_Intelligence_Corrected.json";
+import megaIntel from "../../data/mega-player-intelligence.json";
 
 export interface PlayerIntelligenceRecord {
   playerId: string;
@@ -15,6 +16,18 @@ export interface PlayerIntelligenceRecord {
   traitConfidence: "High" | "Medium" | "Low";
   traitEvidence: string;
   gameplayImpact: string;
+  poolType?: string;
+  evidenceRecord?: {
+    player_id: string;
+    primary_trait: string;
+    secondary_trait: string;
+    weakness: string;
+    evidence_summary: string;
+    evidence_source: string;
+    evidence_type: string;
+    confidence_level: string;
+    last_verified_at: string;
+  };
   careerStats?: {
     iplMatches: number;
     iplRuns: number;
@@ -26,12 +39,49 @@ export interface PlayerIntelligenceRecord {
   };
 }
 
-const RECORDS: Record<string, PlayerIntelligenceRecord> =
+const BASE_RECORDS: Record<string, PlayerIntelligenceRecord> =
   ((correctedIntel as unknown as { records?: Record<string, PlayerIntelligenceRecord> })?.records) || {};
 
-export function getPlayerIntelligence(playerId?: string | null): PlayerIntelligenceRecord | null {
-  if (!playerId) return null;
-  return RECORDS[playerId] ?? null;
+const MEGA_RECORDS: Record<string, PlayerIntelligenceRecord> =
+  ((megaIntel as unknown as { records?: Record<string, PlayerIntelligenceRecord> })?.records) || {};
+
+const RECORDS: Record<string, PlayerIntelligenceRecord> = {
+  ...MEGA_RECORDS,
+  ...BASE_RECORDS,
+};
+
+function normalizeLookupName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+const RECORDS_BY_NAME: Record<string, PlayerIntelligenceRecord> = {};
+for (const rec of Object.values(RECORDS)) {
+  if (rec?.playerName) {
+    const key = normalizeLookupName(rec.playerName);
+    if (!RECORDS_BY_NAME[key]) {
+      RECORDS_BY_NAME[key] = rec;
+    }
+  }
+}
+
+export function getPlayerIntelligence(
+  playerId?: string | null,
+  playerNameFallback?: string | null
+): PlayerIntelligenceRecord | null {
+  if (playerId && RECORDS[playerId]) {
+    return RECORDS[playerId];
+  }
+  if (playerId) {
+    const stripped = playerId.replace(/^legend-/, "");
+    if (RECORDS[stripped]) return RECORDS[stripped];
+    const byIdName = RECORDS_BY_NAME[normalizeLookupName(stripped)];
+    if (byIdName) return byIdName;
+  }
+  if (playerNameFallback) {
+    const byName = RECORDS_BY_NAME[normalizeLookupName(playerNameFallback)];
+    if (byName) return byName;
+  }
+  return null;
 }
 
 export type CardRarityTier = "Legendary" | "Epic" | "Rare" | "Uncommon" | "Common";
@@ -138,6 +188,16 @@ const PRIMARY_EXPLANATIONS: Record<string, string> = {
   "Economical Spin All-Rounder": "Restricts scoring through middle overs and rotates strike cleanly.",
   "Middle-Order Utility All-Rounder": "Offers flexible balance across batting and support bowling roles.",
   "Athletic Boundary Fielder": "Saves crucial runs in the outfield and adds dynamic energy.",
+  "Powerplay Aggressor": "Attacks inside the first six overs to maximize Powerplay scoring.",
+  "Middle-Over Enforcer": "Accelerates scoring through overs 7–15 and disrupts spin bowling.",
+  "Middle-Over Anchor": "Stabilizes the innings in the middle overs while rotating strike reliably.",
+  "Variations Specialist": "Uses subtle changes of pace, carrom balls, and angles to outfox batters.",
+  "Swing Specialist": "Generates sharp lateral air movement to trouble top-order batters.",
+  "Defensive Off Spinner": "Chokes runs with tight off-spin lines and subtle drift.",
+  "Elegant Stroke Maker": "Times the ball cleanly through gaps with classical shot selection.",
+  "Strike Rotation Specialist": "Keeps the scoreboard moving with low dot-ball percentage.",
+  "Strong Against Spin": "Reads turn off the pitch early and scores fluently against spinners.",
+  "Explosive Power Hitter": "Generates immense bat speed to clear boundaries consistently.",
 };
 
 const SECONDARY_EXPLANATIONS: Record<string, string> = {
@@ -164,6 +224,19 @@ const SECONDARY_EXPLANATIONS: Record<string, string> = {
   "Powerplay Pinch Hitting": "Provides aggressive boundary intent inside fielding restrictions.",
   "Left-Arm Angle Variation": "Creates awkward angles across right-handed batters.",
   "Stump-to-Stump Accuracy": "Targets the stumps relentlessly to punish any miss.",
+  "Safe Glovework": "Clean, dependable wicketkeeping against both pace and spin.",
+  "Four-Hitting Specialist": "Finds boundary ropes cleanly with crisp timing and placement.",
+  "Powerplay Wicket Taker": "Strikes early with the new ball to remove top-order batters.",
+  "Economy Control": "Maintains tight scoring rates even against set batters.",
+  "Strong Against Spin": "Reads turn early and scores comfortably against slow bowling.",
+  "Strong Against Pace": "Handles high-velocity fast bowling with assured footwork.",
+  "Off-Side Stroke Maker": "Pierces cover and point gaps fluently against pace and spin.",
+  "Defensive Technique": "Protects the wicket with solid judgment against quality bowling.",
+  "Pressure Handling": "Maintains composure and executes under high-stakes match pressure.",
+  "Athletic Fielder": "Saves boundaries and converts sharp chances in the ring and outfield.",
+  "Middle-Over Enforcer": "Controls tempo and builds pressure through the middle phase.",
+  "Powerplay Aggressor": "Scores rapidly inside Powerplay fielding restrictions.",
+  "Explosive Power Hitter": "Clears boundaries effortlessly in high-tempo phases.",
 };
 
 export function getTraitExplanation(

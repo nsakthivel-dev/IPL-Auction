@@ -34,8 +34,7 @@ async function main() {
   const ctrl = new MegaAuctionAIController();
   const prepMetrics = await ctrl.prepareAsync(
     megaDs.franchises,
-    megaDs.finalAuctionList,
-    megaDs.playerStatistics
+    megaDs.finalAuctionList
   );
   console.log("Prep metrics:", prepMetrics);
   assert.equal(prepMetrics.prepared, true);
@@ -96,7 +95,6 @@ async function main() {
     playersToProcess: simPool,
     remainingQueueAfterScope: [],
     excludedTeamIds: new Set(),
-    statsMap: megaDs.playerStatistics,
     round: "initial",
     auctionType: "mega",
   });
