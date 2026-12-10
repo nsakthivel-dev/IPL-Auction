@@ -139,7 +139,10 @@ export function PlayerAuctionCard3D({
         >
           {/* ================= FRONT SIDE — PLAYER PROFILE ================= */}
           <div
-            className={`card-3d-face relative col-start-1 row-start-1 flex flex-col justify-between overflow-hidden rounded-xl border p-3 sm:p-3.5 ${cardSurfaceClass}`}
+            aria-hidden={isFlipped}
+            className={`card-3d-face relative col-start-1 row-start-1 flex flex-col justify-between rounded-xl border p-3 sm:p-3.5 transition-opacity duration-200 ${cardSurfaceClass} ${
+              isFlipped ? "pointer-events-none opacity-0" : "opacity-100"
+            }`}
           >
             {/* Subtle brushed platinum sheen on Legend Set cards */}
             {isLegendSet && (
@@ -435,7 +438,10 @@ export function PlayerAuctionCard3D({
 
           {/* ================= BACK SIDE — SCOUTING TRAITS ================= */}
           <div
-            className={`card-3d-face card-3d-back relative col-start-1 row-start-1 flex flex-col justify-between overflow-hidden rounded-xl border p-3 sm:p-3.5 ${cardSurfaceClass}`}
+            aria-hidden={!isFlipped}
+            className={`card-3d-face card-3d-back relative col-start-1 row-start-1 flex flex-col justify-between rounded-xl border p-3 sm:p-3.5 transition-opacity duration-200 ${cardSurfaceClass} ${
+              isFlipped ? "opacity-100" : "pointer-events-none opacity-0"
+            }`}
           >
             {isLegendSet && (
               <div
