@@ -294,7 +294,7 @@ export async function launchCricketGameForRoom(params: {
   let responseData: any = await queryRemoteHandoffStatus(apiUrl, apiKey, room.roomId);
   if (!responseData) {
     try {
-      const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
+      const res = await fetch(`${apiUrl}/api/auction/pending-handoff`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -307,6 +307,8 @@ export async function launchCricketGameForRoom(params: {
           auctionResultId: results.auctionId,
           roomCode: room.roomCode,
           seasonName: "TATA IPL 2027",
+          auctionType: "normal",
+          auctionMode: "multiplayer",
           dataVersion: "1.0",
           hostUserId: room.hostUserId,
           participants: humanParticipants,
@@ -329,6 +331,20 @@ export async function launchCricketGameForRoom(params: {
           errorMessage: errMsg,
         });
         return { ok: false as const, status: 502, error: errMsg };
+      }
+
+      if (!responseData.alreadyCreated && responseData.pendingToken) {
+        return {
+          ok: true as const,
+          idempotent: false,
+          pending: true,
+          pendingToken: responseData.pendingToken as string,
+          joinUrl: `${publicUrl}/auction-import/${responseData.pendingToken}`,
+          leagueId: null,
+          roomCode: room.roomCode,
+          myInvite: null,
+          invitesCount: 0,
+        };
       }
     } catch (err: any) {
       // Recover if IPL Game completed creation right as the connection timed out
@@ -540,7 +556,7 @@ export async function launchSoloCricketGameFromSnapshot(params: {
   let responseData: any = await queryRemoteHandoffStatus(apiUrl, apiKey, snapshotId);
   if (!responseData) {
     try {
-      const res = await fetch(`${apiUrl}/api/auction/launch-league`, {
+      const res = await fetch(`${apiUrl}/api/auction/pending-handoff`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -555,6 +571,7 @@ export async function launchSoloCricketGameFromSnapshot(params: {
           roomCode: shortRef,
           seasonName: "TATA IPL 2027",
           leagueName: "IPL 2027 — Auction League",
+          auctionType: "normal",
           auctionMode: "solo",
           completedAt: new Date().toISOString(),
           selectedHumanFranchise: humanCode,
@@ -587,6 +604,24 @@ export async function launchSoloCricketGameFromSnapshot(params: {
           errorMessage: errMsg,
         });
         return { ok: false as const, status: 502, error: errMsg };
+      }
+
+      if (!responseData.alreadyCreated && responseData.pendingToken) {
+        return {
+          ok: true as const,
+          idempotent: false,
+          pending: true,
+          pendingToken: responseData.pendingToken as string,
+          snapshotId,
+          leagueId: null,
+          leagueMode: "single_player",
+          leagueName: "IPL 2027 — Auction League",
+          roomCode: shortRef,
+          joinUrl: `${publicUrl}/auction-import/${responseData.pendingToken}`,
+          myInvite: null,
+          franchiseCount: franchisesPayload.length,
+          missingPlayerReport: [],
+        };
       }
     } catch (err: any) {
       // Recover if IPL Game completed creation right as the connection timed out
