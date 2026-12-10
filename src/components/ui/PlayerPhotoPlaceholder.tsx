@@ -95,12 +95,12 @@ export function PlayerPhotoPlaceholder({
   return (
     <div
       title={name || "Player"}
-      className={`flex flex-col items-center justify-center gap-2 bg-gradient-to-b from-[#0b1324] via-[#070b15] to-[#050811] p-3 text-center select-none ${className}`}
+      className={`flex flex-col items-center justify-center gap-1.5 bg-gradient-to-b from-[#0b1324] via-[#070b15] to-[#050811] p-2 text-center select-none ${className}`}
     >
-      <div className="flex h-16 w-16 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-        <User className="h-8 w-8 text-slate-500" />
+      <div className="flex h-12 w-12 items-center justify-center rounded-full border border-white/10 bg-white/[0.04]">
+        <User className="h-6 w-6 text-slate-400" />
       </div>
-      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+      <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
         No Photo
       </span>
     </div>
