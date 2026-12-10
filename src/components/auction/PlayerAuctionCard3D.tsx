@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Crown, RotateCw, ShieldAlert, Sparkles, Star } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
+import { getMegaMarketValuation } from "@/lib/ai/mega/market-valuation";
 import {
   getCardRarity,
   getCountryFlag,
@@ -74,6 +75,10 @@ export function PlayerAuctionCard3D({
   const rarity = getCardRarity(intel?.ovr ?? player.ovr);
   const flag = getCountryFlag(player.country);
   const displayBidCr = currentBidCr ?? player.reservePriceCr;
+  const isMegaPlayer = Boolean(
+    isLegendSet || player.poolType === "EXISTING_POOL" || player.poolType === "NEW_NORMAL_AUCTION_POOL"
+  );
+  const marketVal = isMegaPlayer ? getMegaMarketValuation(player, intel?.ovr ?? player.ovr) : null;
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType !== "mouse") return;
@@ -359,6 +364,15 @@ export function PlayerAuctionCard3D({
                 >
                   {formatCr(player.reservePriceCr)}
                 </div>
+                {marketVal && (
+                  <div
+                    className={`mt-0.5 whitespace-nowrap font-mono text-[9px] font-semibold ${
+                      isLegendSet ? "text-slate-500" : "text-sky-300/80"
+                    }`}
+                  >
+                    Est. ₹{marketVal.minCr}–{marketVal.maxCr} Cr
+                  </div>
+                )}
               </div>
 
               <div

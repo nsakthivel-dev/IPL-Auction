@@ -2132,7 +2132,11 @@ export class MultiplayerRoomManager {
       return { ok: false, error: "Franchise state unavailable." };
     }
 
-    const nextBidCr = getNextBidAmount(lot.currentBidCr, lot.player.reservePriceCr);
+    const nextBidCr = getNextBidAmount(
+      lot.currentBidCr,
+      lot.player.reservePriceCr,
+      ds.auctionType
+    );
     const check = validatePurchase(teamState, lot.player, nextBidCr, undefined, ds.auctionType);
     if (!check.allowed) {
       return { ok: false, error: check.reason || "Bid rejected by squad rules." };

@@ -223,7 +223,8 @@ export function AuctionFloor({
         lot.leaderTeamId,
         lot.teamBids,
         new Set(lot.withdrawnTeams),
-        lot.withdrawnReasons
+        lot.withdrawnReasons,
+        auctionType
       ),
     [
       runtimeMap,
@@ -569,6 +570,7 @@ export function AuctionFloor({
     const res = applyUserBid(lot, userState, userTeamId, {
       isPaused,
       auctionStarted,
+      auctionType,
     });
     if (!res.ok) return;
 

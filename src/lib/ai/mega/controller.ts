@@ -265,10 +265,16 @@ export class MegaAuctionBiddingStrategist {
 
     const legendUrgency = profile.isLegend && snapshot.legendsRemaining > 0;
 
-    // Effective willingness cap
+    // Effective willingness cap (bounded by market valuation & reserve constraints)
     let effectiveCapCr = ceiling.maxStrategicBidCr;
     if (targetTier === "PRIMARY") {
-      effectiveCapCr = roundCr(Math.min(ceiling.maxAffordableBidCr, effectiveCapCr * 1.12));
+      effectiveCapCr = roundCr(
+        Math.min(
+          ceiling.maxAffordableBidCr,
+          profile.marketValuation.maxCr * 1.08,
+          effectiveCapCr * 1.08
+        )
+      );
     } else if (legendUrgency && currentBidCr === null) {
       effectiveCapCr = Math.max(effectiveCapCr, profile.player.reservePriceCr);
     } else if (needsMinimumFill) {
@@ -276,6 +282,22 @@ export class MegaAuctionBiddingStrategist {
         effectiveCapCr,
         Math.min(ceiling.maxAffordableBidCr, profile.player.reservePriceCr + 0.5)
       );
+    }
+
+    // Overvaluation caution: disciplined franchises withdraw early above market mid unless PRIMARY
+    if (
+      nextBidCr > profile.marketValuation.midCr * 1.1 &&
+      targetTier !== "PRIMARY" &&
+      personality.ratings.budgetDiscipline >= 8 &&
+      !needsMinimumFill
+    ) {
+      return {
+        action: "WITHDRAW",
+        priority: 0,
+        delayMs: 0,
+        reason: `Disciplined withdrawal above market mid (₹${profile.marketValuation.midCr} Cr)`,
+        internalDecision: "WITHDRAW",
+      };
     }
 
     if (nextBidCr > effectiveCapCr) {
@@ -546,7 +568,7 @@ export class MegaAuctionAIController {
     this.ensurePreparedSync(runtimeMap, remainingPool, player, statsMap);
 
     const profile = this.evaluator.analyzePlayer(player, statsMap?.[player.id]);
-    const nextBidCr = getNextBidAmount(currentBidCr, player.reservePriceCr);
+    const nextBidCr = getNextBidAmount(currentBidCr, player.reservePriceCr, "mega");
 
     const allOwnedPlayerIds = new Set<string>();
     for (const st of Object.values(runtimeMap)) {

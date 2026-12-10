@@ -47,8 +47,8 @@ export class MegaAuctionBudgetManager {
 
     const normalSlotsAfterThis = Math.max(0, slotsNeededAfterThis - legendsNeededAfterThis);
 
-    // Reserve minimum ₹0.3 Cr per normal slot + ₹2.0 Cr per remaining legend slot (capped by purse)
-    const legendReservePerSlot = 2.0;
+    // Reserve minimum ₹0.3 Cr per normal slot + ₹4.0 Cr per remaining legend slot (capped by purse)
+    const legendReservePerSlot = 4.0;
     const rawReserve =
       normalSlotsAfterThis * MIN_BASE_PRICE_CR +
       legendsNeededAfterThis * legendReservePerSlot;
@@ -72,22 +72,41 @@ export class MegaAuctionBudgetManager {
     else if (avgPursePerSlot < 2.6) budgetPressure = "HIGH";
     else if (avgPursePerSlot < 4.5) budgetPressure = "MODERATE";
 
-    // Legend cap: avoid blowing > 36% of remaining purse on 1 legend when 2nd legend is still needed
+    // Rational overvaluation threshold per franchise risk tolerance (0.85x - 1.09x of market max)
+    const overpayCapFactor =
+      0.94 +
+      (personality.ratings.riskTolerance - 5) * 0.024 -
+      (personality.ratings.budgetDiscipline - 5) * 0.015;
+    const marketMaxCeilingCr = roundCr(profile.marketValuation.maxCr * Math.max(0.78, overpayCapFactor));
+
+    // Dynamic franchise demand: if role is already well-covered (needScore <= 20), avoid overpaying
+    const roleAlreadyCoveredCap =
+      needScore <= 20 && !profile.isLegend
+        ? roundCr(profile.marketValuation.midCr * 0.85)
+        : marketMaxCeilingCr;
+
+    // Legend & early-auction purse protection: prevent any single player consuming >22-24% of purse
     let roleBudgetShareCap = safeDisposablePurse;
     if (profile.isLegend) {
-      const legendShare =
-        snapshot.legendsRemaining === 2 ? 0.34 : 0.42;
-      roleBudgetShareCap = Math.min(safeDisposablePurse, roundCr(purse * legendShare + 2.5));
-    } else if (snapshot.slotsToMin > 6) {
-      // Early-to-mid normal auction: avoid spending > 32% of safe disposable purse on 1 non-legend
-      const disciplineCap = 0.36 - (personality.ratings.budgetDiscipline - 5) * 0.018;
+      const legendShare = snapshot.legendsRemaining === 2 ? 0.22 : 0.26;
       roleBudgetShareCap = Math.min(
         safeDisposablePurse,
-        roundCr(Math.max(profile.baseValuationCr, safeDisposablePurse * disciplineCap))
+        marketMaxCeilingCr,
+        roundCr(purse * legendShare + 1.5)
       );
+    } else if (snapshot.slotsToMin > 6) {
+      const disciplineCap = 0.26 - (personality.ratings.budgetDiscipline - 5) * 0.014;
+      roleBudgetShareCap = Math.min(
+        safeDisposablePurse,
+        marketMaxCeilingCr,
+        roundCr(Math.max(profile.marketValuation.minCr, safeDisposablePurse * disciplineCap))
+      );
+    } else {
+      roleBudgetShareCap = Math.min(safeDisposablePurse, marketMaxCeilingCr);
     }
 
-    const needMultiplier = 0.65 + (needScore / 100) * 0.6; // 0.65 - 1.25
+    const needMultiplier =
+      needScore <= 20 ? 0.65 : 0.78 + ((needScore - 20) / 80) * 0.34; // 0.65 - 1.12
     const pressureMultiplier =
       budgetPressure === "CRITICAL"
         ? 0.55
@@ -95,7 +114,7 @@ export class MegaAuctionBudgetManager {
           ? 0.78
           : budgetPressure === "MODERATE"
             ? 0.94
-            : 1.06;
+            : 1.04;
 
     const strategicRaw =
       suitability.estimatedFairValueCr *
@@ -107,7 +126,7 @@ export class MegaAuctionBudgetManager {
     const maxStrategicBidCr = roundCr(
       Math.max(
         0,
-        Math.min(maxAffordableBidCr, roleBudgetShareCap, strategicRaw)
+        Math.min(maxAffordableBidCr, roleBudgetShareCap, roleAlreadyCoveredCap, strategicRaw)
       )
     );
 

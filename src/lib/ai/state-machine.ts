@@ -100,10 +100,11 @@ export function getFranchiseLotStatuses(
   leaderTeamId: string | null,
   teamBids: Record<string, number>,
   withdrawnTeams: Set<string>,
-  withdrawnReasons: Record<string, string> = {}
+  withdrawnReasons: Record<string, string> = {},
+  auctionType: "normal" | "mega" = "normal"
 ): Record<string, FranchiseCompetitionInfo> {
   const result: Record<string, FranchiseCompetitionInfo> = {};
-  const nextBid = player ? getNextBidAmount(currentBidCr, player.reservePriceCr) : 0;
+  const nextBid = player ? getNextBidAmount(currentBidCr, player.reservePriceCr, auctionType) : 0;
 
   for (const [teamId, state] of Object.entries(runtimeMap)) {
     const isUser = teamId === userTeamId;
@@ -156,7 +157,7 @@ export function applyUserBid(
   lot: LotMachineState,
   userState: FranchiseRuntimeState,
   userTeamId: string,
-  options?: { isPaused?: boolean; auctionStarted?: boolean }
+  options?: { isPaused?: boolean; auctionStarted?: boolean; auctionType?: "normal" | "mega" }
 ): { ok: true; nextLot: LotMachineState; amountCr: number; incrementCr: number } | { ok: false; reason: string } {
   if (options?.auctionStarted === false) {
     return { ok: false, reason: "Auction has not started yet" };
@@ -184,7 +185,11 @@ export function applyUserBid(
     return { ok: false, reason: "Your franchise withdrew from this lot" };
   }
 
-  const nextBidCr = getNextBidAmount(lot.currentBidCr, lot.player.reservePriceCr);
+  const nextBidCr = getNextBidAmount(
+    lot.currentBidCr,
+    lot.player.reservePriceCr,
+    options?.auctionType ?? "normal"
+  );
   const check = canFranchiseBid(userState, lot.player, nextBidCr);
   if (!check.allowed) {
     return { ok: false, reason: check.reason || "Ineligible to bid" };

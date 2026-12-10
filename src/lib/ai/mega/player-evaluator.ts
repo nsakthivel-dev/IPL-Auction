@@ -5,6 +5,10 @@ import {
   normalizeMegaTeamCode,
   type CanonicalMegaTeamCode,
 } from "./personalities";
+import {
+  getMegaMarketValuation,
+  type MegaMarketValuation,
+} from "./market-valuation";
 
 export type MegaRequirementRole =
   | "LEGEND"
@@ -35,6 +39,7 @@ export interface CachedMegaPlayerProfile {
   experienceIndex: number; // 0-100
   requirementRoles: MegaRequirementRole[];
   baseValuationCr: number;
+  marketValuation: MegaMarketValuation;
 }
 
 export interface MegaPlayerSuitability {
@@ -238,26 +243,8 @@ export class MegaAuctionPlayerEvaluator {
       100
     );
 
-    // Realistic Mega Auction base valuation in Cr (₹130 Cr across ~21 players -> avg ~6.1 Cr, stars 10-20 Cr, legends 9-22 Cr)
-    const rawTierVal =
-      ovr >= 90
-        ? 14.5 + (ovr - 90) * 1.1
-        : ovr >= 84
-          ? 8.5 + (ovr - 84) * 1.0
-          : ovr >= 78
-            ? 4.0 + (ovr - 78) * 0.75
-            : ovr >= 72
-              ? 1.5 + (ovr - 72) * 0.4
-              : 0.6 + Math.max(0, ovr - 65) * 0.12;
-
-    const rolePremium =
-      isAllRounder || requirementRoles.includes("DEATH_BOWLER") || normalizedRole === "Wicketkeeper"
-        ? 1.14
-        : 1.0;
-    const legendPremium = isLegend ? 1.25 : 1.0;
-    const baseValuationCr = roundCr(
-      Math.max(player.reservePriceCr ?? 0.3, rawTierVal * rolePremium * legendPremium)
-    );
+    const marketValuation = getMegaMarketValuation(player, ovr, stats);
+    const baseValuationCr = marketValuation.midCr;
 
     const profile: CachedMegaPlayerProfile = {
       player,
@@ -276,6 +263,7 @@ export class MegaAuctionPlayerEvaluator {
       experienceIndex,
       requirementRoles,
       baseValuationCr,
+      marketValuation,
     };
 
     this.profileCache.set(player.id, profile);
@@ -344,11 +332,14 @@ export class MegaAuctionPlayerEvaluator {
       99
     );
 
-    const suitabilityRatio = 0.78 + (suitabilityScore / 100) * 0.48;
+    const suitabilityRatio = 0.84 + (suitabilityScore / 100) * 0.28; // 0.84 - 1.12
     const estimatedFairValueCr = roundCr(
       Math.max(
         player.reservePriceCr ?? 0.3,
-        profile.baseValuationCr * suitabilityRatio * mods.aggressionFactor
+        Math.min(
+          profile.marketValuation.maxCr,
+          profile.baseValuationCr * suitabilityRatio * mods.aggressionFactor
+        )
       )
     );
 

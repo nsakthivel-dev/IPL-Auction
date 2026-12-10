@@ -19,16 +19,49 @@ import type {
 export { formatCr, normalizeRole, roundCr };
 export type BidValidationResult = PurchaseValidationResult;
 
+export interface BidIncrementTier {
+  upToCr: number; // exclusive upper bound (Infinity for top tier)
+  incrementCr: number;
+}
+
+export const MEGA_BID_INCREMENT_SCHEDULE: BidIncrementTier[] = [
+  { upToCr: 1.0, incrementCr: 0.1 },
+  { upToCr: 3.0, incrementCr: 0.2 },
+  { upToCr: 5.0, incrementCr: 0.25 },
+  { upToCr: 20.0, incrementCr: 0.5 },
+  { upToCr: Infinity, incrementCr: 1.0 },
+];
+
 /**
  * Official IPL Auction Bid Increment Rules:
- * - < ₹1.00 Cr: +₹0.05 Cr (5 Lakh)
- * - ₹1.00 Cr to < ₹2.00 Cr: +₹0.10 Cr (10 Lakh)
- * - ₹2.00 Cr to < ₹5.00 Cr: +₹0.20 Cr (20 Lakh)
- * - >= ₹5.00 Cr: +₹0.25 Cr (25 Lakh)
+ * Normal Auction:
+ * - < ₹1.00 Cr: +₹0.05 Cr
+ * - ₹1.00 Cr to < ₹2.00 Cr: +₹0.10 Cr
+ * - ₹2.00 Cr to < ₹5.00 Cr: +₹0.20 Cr
+ * - >= ₹5.00 Cr: +₹0.25 Cr
+ *
+ * Mega Auction (configurable escalation):
+ * - < ₹1.00 Cr: +₹0.10 Cr
+ * - ₹1.00 Cr to < ₹3.00 Cr: +₹0.20 Cr
+ * - ₹3.00 Cr to < ₹5.00 Cr: +₹0.25 Cr
+ * - ₹5.00 Cr to < ₹20.00 Cr: +₹0.50 Cr
+ * - >= ₹20.00 Cr: +₹1.00 Cr
  */
-export function getNextBidAmount(currentBidCr: number | null, basePriceCr: number): number {
+export function getNextBidAmount(
+  currentBidCr: number | null,
+  basePriceCr: number,
+  auctionType: "normal" | "mega" = "normal"
+): number {
   if (currentBidCr === null) {
     return roundCr(basePriceCr);
+  }
+  if (auctionType === "mega") {
+    for (const tier of MEGA_BID_INCREMENT_SCHEDULE) {
+      if (currentBidCr < tier.upToCr) {
+        return roundCr(currentBidCr + tier.incrementCr);
+      }
+    }
+    return roundCr(currentBidCr + 1.0);
   }
   if (currentBidCr < 1.0) return roundCr(currentBidCr + 0.05);
   if (currentBidCr < 2.0) return roundCr(currentBidCr + 0.1);

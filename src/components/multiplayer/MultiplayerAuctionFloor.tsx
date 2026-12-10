@@ -148,7 +148,11 @@ export function MultiplayerAuctionFloor({
   }
 
   const nextBidCr = currentPlayer
-    ? getNextBidAmount(lot.currentBidCr, currentPlayer.reservePriceCr)
+    ? getNextBidAmount(
+        lot.currentBidCr,
+        currentPlayer.reservePriceCr,
+        snapshot.auctionType ?? "normal"
+      )
     : 0;
 
   const userValidation = (() => {
