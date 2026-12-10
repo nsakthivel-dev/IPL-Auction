@@ -137,6 +137,7 @@ export interface MultiplayerAuctionState {
 export interface PublicRoomSnapshot {
   roomId: string;
   roomCode: string;
+  auctionType?: "normal" | "mega";
   hostUserId: string;
   status: RoomStatus;
   maxHumans: number;

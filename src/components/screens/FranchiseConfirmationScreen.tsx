@@ -11,9 +11,10 @@ import type { Franchise } from "@/lib/types";
 
 interface Props {
   franchise: Franchise;
+  auctionType?: "normal" | "mega";
 }
 
-export function FranchiseConfirmationScreen({ franchise }: Props) {
+export function FranchiseConfirmationScreen({ franchise, auctionType = "normal" }: Props) {
   const router = useRouter();
   const stadium = FRANCHISE_STADIUMS[franchise.shortName];
 
@@ -25,10 +26,11 @@ export function FranchiseConfirmationScreen({ franchise }: Props) {
       // Ignore storage errors
     }
     activateNewSoloSession(newSessionId);
+    const qs = auctionType === "mega" ? "&auctionType=mega" : "";
     router.push(
       `/auction?team=${encodeURIComponent(franchise.shortName)}&session=${encodeURIComponent(
         newSessionId
-      )}&mode=new`
+      )}&mode=new${qs}`
     );
   };
 

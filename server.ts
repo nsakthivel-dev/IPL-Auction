@@ -45,8 +45,11 @@ app.prepare().then(() => {
 
     socket.on(
       "room:create",
-      (payload: { displayName: string }, ack?: (res: unknown) => void) => {
-        const res = manager.createRoom(payload?.displayName || "");
+      (payload: { displayName: string; auctionType?: "normal" | "mega" }, ack?: (res: unknown) => void) => {
+        const res = manager.createRoom(
+          payload?.displayName || "",
+          payload?.auctionType === "mega" ? "mega" : "normal"
+        );
         if (res.ok) {
           boundRoomId = res.credentials.roomId;
           boundUserId = res.credentials.userId;

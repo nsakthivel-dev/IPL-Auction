@@ -1,4 +1,5 @@
 export type PlayerRole = "Batter" | "Bowler" | "All-Rounder" | "Wicketkeeper" | string;
+export type AuctionFormatType = "normal" | "mega";
 
 export interface Franchise {
   id: string;
@@ -122,6 +123,17 @@ export interface AuctionPlayer {
   status: "eligible" | "sold" | "unsold";
   photoPath: string;
   careerStats?: PlayerCareerStats;
+  // Mega Auction metadata
+  isLegend?: boolean;
+  legendOrigin?: "Indian" | "Overseas";
+  setName?: string;
+  secondaryRole?: string;
+  bowlingArm?: string | null;
+  ovr?: number;
+  primaryTrait?: string;
+  secondaryTrait?: string;
+  weakness?: string;
+  poolType?: string;
 }
 
 export interface PlayerStatistics {
@@ -241,6 +253,8 @@ export interface FranchiseRuntimeState {
   overseasCount: number;
   availableSlots: number;
   overseasSlots: number;
+  legendCount: number;
+  legends: PurchasedPlayer[];
   roleCounts: {
     Batter: number;
     Bowler: number;

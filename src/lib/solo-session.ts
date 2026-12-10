@@ -15,6 +15,7 @@ export interface SoloLotSnapshot {
 
 export interface SoloAuctionSession {
   sessionId: string;
+  auctionType?: "normal" | "mega";
   teamId: string;
   createdAt: number;
   updatedAt: number;

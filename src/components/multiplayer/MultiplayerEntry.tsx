@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ArrowRight } from "lucide-react";
 import {
   getMultiplayerSocket,
@@ -18,6 +18,10 @@ interface Props {
 
 export function MultiplayerEntry({ initialCode = "" }: Props) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const [auctionType, setAuctionType] = useState<"normal" | "mega">(
+    searchParams.get("auctionType") === "mega" ? "mega" : "normal"
+  );
   const [hostName, setHostName] = useState("");
   const [joinName, setJoinName] = useState("");
   const [roomCode, setRoomCode] = useState(initialCode.toUpperCase());
@@ -37,7 +41,7 @@ export function MultiplayerEntry({ initialCode = "" }: Props) {
     const socket = getMultiplayerSocket();
     socket.emit(
       "room:create",
-      { displayName: clean },
+      { displayName: clean, auctionType },
       (res: {
         ok: boolean;
         error?: string;
@@ -209,6 +213,30 @@ export function MultiplayerEntry({ initialCode = "" }: Props) {
               <h2 className="font-display mt-4 text-2xl font-extrabold uppercase text-[#f5f2eb]">
                 CREATE PRIVATE ROOM
               </h2>
+              <div className="mt-3 inline-flex border border-white/15 bg-[#0b0c10] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setAuctionType("normal")}
+                  className={`px-3 py-1 font-mono text-[10px] font-bold uppercase ${
+                    auctionType === "normal"
+                      ? "bg-[#e8a838] text-[#0b0c10]"
+                      : "text-neutral-400 hover:text-white"
+                  }`}
+                >
+                  Normal Auction
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuctionType("mega")}
+                  className={`px-3 py-1 font-mono text-[10px] font-bold uppercase ${
+                    auctionType === "mega"
+                      ? "bg-emerald-400 text-[#0b0c10]"
+                      : "text-neutral-400 hover:text-white"
+                  }`}
+                >
+                  Mega Auction (₹130 Cr)
+                </button>
+              </div>
 
               <div className="mt-5 space-y-4">
                 <div>

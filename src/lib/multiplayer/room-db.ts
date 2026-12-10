@@ -18,6 +18,7 @@ export interface StoredParticipant extends RoomParticipant {
 export interface StoredRoomRecord {
   roomId: string;
   roomCode: string;
+  auctionType?: "normal" | "mega";
   hostUserId: string;
   status: RoomStatus;
   maxHumans: number;

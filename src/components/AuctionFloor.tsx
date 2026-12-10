@@ -39,6 +39,7 @@ import { MultiplayerAuctionFloor } from "./multiplayer/MultiplayerAuctionFloor";
 
 interface Props {
   userTeamId: string;
+  auctionType?: "normal" | "mega";
   runtimeMap: Record<string, FranchiseRuntimeState>;
   statsMap: Record<string, PlayerStatistics>;
   auctionStarted: boolean;
@@ -85,6 +86,7 @@ function getPhaseDurationMs(phase: AuctionStatePhase): number {
 
 export function AuctionFloor({
   userTeamId,
+  auctionType = "normal",
   runtimeMap,
   statsMap,
   auctionStarted,
@@ -241,7 +243,7 @@ export function AuctionFloor({
         const winState = runtimeMap[winTeam];
 
         const check = winState
-          ? validatePurchase(winState, finalLot.player, winPrice)
+          ? validatePurchase(winState, finalLot.player, winPrice, undefined, auctionType)
           : { allowed: false, reason: "Unknown franchise" };
 
         if (!check.allowed) {

@@ -37,6 +37,7 @@ interface Props {
   initialTeamId?: string | null;
   initialSessionId?: string | null;
   initialMode?: string | null;
+  auctionType?: "normal" | "mega";
 }
 
 export function AuctionApp({
@@ -44,6 +45,7 @@ export function AuctionApp({
   initialTeamId = null,
   initialSessionId = null,
   initialMode = null,
+  auctionType = "normal",
 }: Props) {
   const router = useRouter();
   const [dataset, setDataset] = useState<IplDataset>(initialData);
@@ -209,6 +211,7 @@ export function AuctionApp({
     if (!hydrated || !selectedTeamId || !sessionId) return;
     saveSoloSession({
       sessionId,
+      auctionType,
       teamId: selectedTeamId,
       createdAt: sessionCreatedAt,
       updatedAt: Date.now(),
@@ -271,7 +274,8 @@ export function AuctionApp({
           player,
           teamId,
           priceCr,
-          round
+          round,
+          auctionType
         );
         setTxAuditLog((log) => [res.auditEntry, ...log]);
         if (!res.ok) {
@@ -289,12 +293,22 @@ export function AuctionApp({
 
   const handlePlayerUnsold = useCallback((player: AuctionPlayer) => {
     setValidationError(null);
+    if (auctionType === "mega" && player.isLegend) {
+      setAuctionQueue((prev) => {
+        const firstNormalIdx = prev.findIndex((p, idx) => idx > currentIndex && !p.isLegend);
+        const insertAt = firstNormalIdx >= 0 ? firstNormalIdx : prev.length;
+        const copy = [...prev];
+        copy.splice(insertAt, 0, { ...player, status: "eligible" });
+        return copy;
+      });
+      return;
+    }
     setUnsoldPool((prev) =>
       prev.some((p) => p.id === player.id)
         ? prev
         : [...prev, { ...player, status: "unsold" }]
     );
-  }, []);
+  }, [auctionType, currentIndex]);
 
   const handleAdvanceLot = useCallback(() => {
     setCurrentIndex((i) => i + 1);
@@ -317,7 +331,8 @@ export function AuctionApp({
               s.player,
               s.teamId,
               s.priceCr,
-              round
+              round,
+              auctionType
             );
             entries.push(res.auditEntry);
             if (res.ok) {
@@ -486,6 +501,7 @@ export function AuctionApp({
     return {
       roomId: `solo-${sessionId}`,
       roomCode: "SOLO",
+      auctionType,
       hostUserId: "solo-user",
       status: "COMPLETED",
       maxHumans: 1,
@@ -582,10 +598,12 @@ export function AuctionApp({
             />
             <div className="border-l border-white/15 pl-3">
               <div className="font-display text-sm font-extrabold uppercase tracking-[0.16em] text-[#e8a838]">
-                TATA IPL 2027 // WAR ROOM
+                {auctionType === "mega" ? "TATA IPL 2027 // MEGA AUCTION" : "TATA IPL 2027 // WAR ROOM"}
               </div>
               <div className="font-mono text-[11px] text-neutral-400">
-                SOLO MODE • 1 HUMAN • 9 BOTS
+                {auctionType === "mega"
+                  ? "MEGA AUCTION • ₹130 CR PURSE • 2 COMPULSORY LEGENDS"
+                  : "SOLO MODE • 1 HUMAN • 9 BOTS"}
               </div>
             </div>
           </Link>
@@ -737,6 +755,43 @@ export function AuctionApp({
             </button>
           </div>
         )}
+        {auctionType === "mega" && !isAuctionCompleted && (
+          <div className="mb-3 border border-amber-500/30 bg-[#12141a]/95 p-3">
+            <div className="mb-2 flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-amber-400">
+              <span>Compulsory Legend Tracker (2 Legends Per Franchise)</span>
+              <span className="font-mono text-neutral-300">
+                {Object.values(runtimeMap).filter((s) => (s.legendCount ?? 0) === 2).length}/10 Complete
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5 lg:grid-cols-10">
+              {Object.values(runtimeMap).map((st) => {
+                const l1 = st.legends?.[0]?.name?.split(" ").slice(-1)[0] || "—";
+                const l2 = st.legends?.[1]?.name?.split(" ").slice(-1)[0] || "—";
+                const done = (st.legendCount ?? 0) >= 2;
+                return (
+                  <div
+                    key={st.franchise.shortName}
+                    className={`border px-2 py-1.5 text-[10px] ${
+                      done
+                        ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                        : "border-white/10 bg-[#0b0c10] text-neutral-300"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between font-bold">
+                      <span>{st.franchise.shortName}</span>
+                      <span className={done ? "text-emerald-400" : "text-amber-400"}>
+                        {st.legendCount ?? 0}/2
+                      </span>
+                    </div>
+                    <div className="truncate text-[9px] text-neutral-400">
+                      {l1} • {l2}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {isAuctionCompleted ? (
           <MultiplayerResults
             snapshot={finalSoloSnapshot}
@@ -748,6 +803,7 @@ export function AuctionApp({
           <AuctionFloor
             key={sessionId}
             userTeamId={selectedTeamId}
+            auctionType={auctionType}
             runtimeMap={runtimeMap}
             statsMap={dataset.playerStatistics}
             auctionStarted={auctionStarted}

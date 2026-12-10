@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { loadIplDataset } from "../data-loader";
+import { loadMegaAuctionDataset } from "../mega-auction-loader";
 import { getPlayerIntelligence } from "../player-intelligence";
 import { normalizeTeamCode } from "../team-config";
 import type { PublicRoomSnapshot } from "./types";
@@ -211,7 +212,8 @@ export async function launchCricketGameForRoom(params: {
     };
   }
 
-  const dataset = loadIplDataset();
+  const roomAuctionType = room.auctionType === "mega" ? "mega" : "normal";
+  const dataset = roomAuctionType === "mega" ? loadMegaAuctionDataset() : loadIplDataset();
   const auctionPoolById = new Map(dataset.finalAuctionList.map((p) => [p.id, p]));
 
   const humanParticipants = room.participants
@@ -307,7 +309,7 @@ export async function launchCricketGameForRoom(params: {
           auctionResultId: results.auctionId,
           roomCode: room.roomCode,
           seasonName: "TATA IPL 2027",
-          auctionType: "normal",
+          auctionType: roomAuctionType,
           auctionMode: "multiplayer",
           dataVersion: "1.0",
           hostUserId: room.hostUserId,
@@ -473,7 +475,8 @@ export async function launchSoloCricketGameFromSnapshot(params: {
     };
   }
 
-  const dataset = loadIplDataset();
+  const soloAuctionType = snapshot.auctionType === "mega" ? "mega" : "normal";
+  const dataset = soloAuctionType === "mega" ? loadMegaAuctionDataset() : loadIplDataset();
   const auctionPoolById = new Map(dataset.finalAuctionList.map((p) => [p.id, p]));
 
   const franchisesPayload = runtimeEntries.map((fr) => {
@@ -570,8 +573,8 @@ export async function launchSoloCricketGameFromSnapshot(params: {
           snapshotId,
           roomCode: shortRef,
           seasonName: "TATA IPL 2027",
-          leagueName: "IPL 2027 — Auction League",
-          auctionType: "normal",
+          leagueName: soloAuctionType === "mega" ? "IPL 2027 — Mega Auction League" : "IPL 2027 — Auction League",
+          auctionType: soloAuctionType,
           auctionMode: "solo",
           completedAt: new Date().toISOString(),
           selectedHumanFranchise: humanCode,

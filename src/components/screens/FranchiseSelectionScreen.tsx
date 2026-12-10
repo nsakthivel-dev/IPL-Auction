@@ -11,9 +11,10 @@ import type { Franchise } from "@/lib/types";
 interface Props {
   franchises: Franchise[];
   initialTeamId?: string | null;
+  auctionType?: "normal" | "mega";
 }
 
-export function FranchiseSelectionScreen({ franchises, initialTeamId = null }: Props) {
+export function FranchiseSelectionScreen({ franchises, initialTeamId = null, auctionType = "normal" }: Props) {
   const router = useRouter();
   const [selectedId, setSelectedId] = useState<string | null>(
     initialTeamId && franchises.some((f) => f.shortName === initialTeamId)
@@ -31,7 +32,8 @@ export function FranchiseSelectionScreen({ franchises, initialTeamId = null }: P
 
   const handleContinue = () => {
     if (!selectedId) return;
-    router.push(`/confirm-franchise?team=${encodeURIComponent(selectedId)}`);
+    const qs = auctionType === "mega" ? "&auctionType=mega" : "";
+    router.push(`/confirm-franchise?team=${encodeURIComponent(selectedId)}${qs}`);
   };
 
   return (

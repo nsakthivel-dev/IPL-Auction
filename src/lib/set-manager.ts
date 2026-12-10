@@ -2,6 +2,20 @@ import type { AuctionPlayer } from "./types";
 
 export function getOfficialSetCategory(setCode: string): string {
   const code = (setCode || "").toUpperCase();
+  if (code.startsWith("LEG-IND")) return "Indian Legends";
+  if (code.startsWith("LEG-OVS")) return "Overseas Legends";
+  if (code.startsWith("BAT-IND")) return "Indian Batters";
+  if (code.startsWith("BAT-OVS")) return "Overseas Batters";
+  if (code.startsWith("WK-IND")) return "Indian Wicketkeepers";
+  if (code.startsWith("WK-OVS")) return "Overseas Wicketkeepers";
+  if (code.startsWith("BAL-IND")) return "Indian Batting All-rounders";
+  if (code.startsWith("BAL-OVS")) return "Overseas Batting All-rounders";
+  if (code.startsWith("WAL-IND")) return "Indian Bowling All-rounders";
+  if (code.startsWith("WAL-OVS")) return "Overseas Bowling All-rounders";
+  if (code.startsWith("FAST-IND")) return "Indian Fast Bowlers";
+  if (code.startsWith("FAST-OVS")) return "Overseas Fast Bowlers";
+  if (code.startsWith("SPIN-IND")) return "Indian Spin Bowlers";
+  if (code.startsWith("SPIN-OVS")) return "Overseas Spin Bowlers";
   if (code.startsWith("UBA")) return "Uncapped Batters";
   if (code.startsWith("UAL")) return "Uncapped All-Rounders";
   if (code.startsWith("UWK")) return "Uncapped Wicketkeepers";

@@ -8,12 +8,15 @@ import { getLatestResumableSoloSession, type SoloAuctionSession } from "@/lib/so
 import { MULTIPLAYER_MODE_BACKGROUND, SOLO_MODE_BACKGROUND } from "@/lib/stadiums";
 
 type AuctionMode = "solo" | "multiplayer";
+type AuctionFormat = "normal" | "mega";
 
 const MODE_STORAGE_KEY = "ipl2027_selected_mode";
+const FORMAT_STORAGE_KEY = "ipl2027_selected_format";
 
 export function AuctionModeScreen() {
   const router = useRouter();
   const [selectedMode, setSelectedMode] = useState<AuctionMode>("solo");
+  const [auctionFormat, setAuctionFormat] = useState<AuctionFormat>("normal");
   const [resumableSolo, setResumableSolo] = useState<SoloAuctionSession | null>(null);
 
   useEffect(() => {
@@ -29,6 +32,10 @@ export function AuctionModeScreen() {
       if (saved === "solo" || saved === "multiplayer") {
         setSelectedMode(saved);
       }
+      const savedFmt = window.sessionStorage.getItem(FORMAT_STORAGE_KEY);
+      if (savedFmt === "normal" || savedFmt === "mega") {
+        setAuctionFormat(savedFmt);
+      }
     } catch {
       // Ignore storage errors
     }
@@ -43,9 +50,19 @@ export function AuctionModeScreen() {
     }
   };
 
+  const handleFormatChange = (fmt: AuctionFormat) => {
+    setAuctionFormat(fmt);
+    try {
+      window.sessionStorage.setItem(FORMAT_STORAGE_KEY, fmt);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const handleEnterMode = (mode: AuctionMode) => {
     handleModeFocus(mode);
-    router.push(mode === "solo" ? "/select-franchise" : "/multiplayer");
+    const qs = auctionFormat === "mega" ? "?auctionType=mega" : "";
+    router.push(mode === "solo" ? `/select-franchise${qs}` : `/multiplayer${qs}`);
   };
 
   return (
@@ -101,8 +118,36 @@ export function AuctionModeScreen() {
             CHOOSE YOUR AUCTION DESK
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-neutral-300">
-            Official 282-player registration across 39 sets with ₹130 Cr salary cap, 25-player squad limit, and 8-overseas cap.
+            {auctionFormat === "mega"
+              ? "Mega Auction: ₹130 Cr fresh purse per franchise, 2 compulsory Legends (Set 01 Indian & Set 02 Overseas), and full dynamic category-wise player sets."
+              : "Official 282-player registration across 39 sets with ₹130 Cr salary cap, 25-player squad limit, and 8-overseas cap."}
           </p>
+
+          {/* Format Switcher: Normal Auction vs Mega Auction */}
+          <div className="mt-5 inline-flex border border-white/15 bg-[#12141a] p-1">
+            <button
+              type="button"
+              onClick={() => handleFormatChange("normal")}
+              className={`px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider transition ${
+                auctionFormat === "normal"
+                  ? "bg-[#e8a838] text-[#0b0c10]"
+                  : "text-neutral-300 hover:text-white"
+              }`}
+            >
+              Normal / Mini Auction
+            </button>
+            <button
+              type="button"
+              onClick={() => handleFormatChange("mega")}
+              className={`px-4 py-2 font-mono text-xs font-bold uppercase tracking-wider transition ${
+                auctionFormat === "mega"
+                  ? "bg-emerald-400 text-[#0b0c10]"
+                  : "text-neutral-300 hover:text-white"
+              }`}
+            >
+              Mega Auction (₹130 Cr • 20 Legends)
+            </button>
+          </div>
         </div>
 
         {/* Architectural 2-Column Split Ledger */}
@@ -161,7 +206,9 @@ export function AuctionModeScreen() {
                 <Link
                   href={`/auction?team=${encodeURIComponent(
                     resumableSolo.teamId
-                  )}&session=${encodeURIComponent(resumableSolo.sessionId)}&mode=resume`}
+                  )}&session=${encodeURIComponent(resumableSolo.sessionId)}&mode=resume${
+                    resumableSolo.auctionType === "mega" ? "&auctionType=mega" : ""
+                  }`}
                   onClick={(e) => e.stopPropagation()}
                   className="inline-flex items-center gap-1.5 border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
                 >

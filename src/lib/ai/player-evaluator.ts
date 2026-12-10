@@ -429,6 +429,29 @@ export function evaluatePlayerForFranchise(
     pursePlan.maxAffordableBidCr
   );
 
+  if (player.isLegend) {
+    const legCount = state.legendCount ?? 0;
+    if (legCount >= 2 || (player.isOverseas && state.overseasSlots <= 0)) {
+      strategicMax = 0;
+      targetTier = "avoid";
+    } else {
+      const ovr = player.ovr ?? 88;
+      const baseLegendVal = 6 + Math.max(0, ovr - 84) * 1.4;
+      const needBoost = legCount === 0 ? 1.15 : 1.0;
+      const purseScale = Math.min(1.2, Math.max(0.5, state.purseRemainingCr / 115));
+      strategicMax = roundCr(
+        Math.min(
+          baseLegendVal * needBoost * purseScale * teamVariance,
+          pursePlan.maxAffordableBidCr
+        )
+      );
+      if (strategicMax < player.reservePriceCr && pursePlan.maxAffordableBidCr >= player.reservePriceCr) {
+        strategicMax = player.reservePriceCr;
+      }
+      targetTier = "primary";
+    }
+  }
+
   if (strategicMax < player.reservePriceCr) {
     strategicMax = 0;
   }

@@ -11,6 +11,7 @@ export const MAX_SQUAD_SIZE = 25;
 export const MAX_OVERSEAS_PLAYERS = 8;
 export const MIN_SQUAD_SIZE = 18;
 export const MIN_BASE_PRICE_CR = 0.3; // ₹30 L
+export const MAX_MEGA_LEGENDS = 2;
 
 export function roundCr(val: number): number {
   return Math.round(val * 100) / 100;
@@ -72,7 +73,8 @@ export function validatePurchase(
   state: FranchiseRuntimeState,
   player: AuctionPlayer,
   amountCr: number,
-  allOwnedPlayerIds?: Set<string>
+  allOwnedPlayerIds?: Set<string>,
+  auctionType: "normal" | "mega" = "normal"
 ): PurchaseValidationResult {
   // 1. Verify nationality classification
   const nat = classifyNationality(player.country);
@@ -89,6 +91,21 @@ export function validatePurchase(
   }
   if (allOwnedPlayerIds && allOwnedPlayerIds.has(player.id)) {
     return { allowed: false, reason: "PLAYER ALREADY SOLD" };
+  }
+
+  // 2b. Mega Auction Compulsory 2-Legend Rules
+  const currentLegends = state.legendCount ?? 0;
+  if (player.isLegend && currentLegends >= MAX_MEGA_LEGENDS) {
+    return {
+      allowed: false,
+      reason: `LEGEND LIMIT REACHED (${currentLegends}/${MAX_MEGA_LEGENDS})`,
+    };
+  }
+  if (auctionType === "mega" && !player.isLegend && currentLegends < MAX_MEGA_LEGENDS) {
+    return {
+      allowed: false,
+      reason: `COMPLETE 2 COMPULSORY LEGENDS FIRST (${currentLegends}/${MAX_MEGA_LEGENDS})`,
+    };
   }
 
   // 3. Squad capacity check (25)
@@ -185,6 +202,7 @@ export function buildAuthoritativeRuntimeMap(
       roleCounts[normalizeRole(p.role)]++;
     }
 
+    const legends = purchased.filter((p) => Boolean(p.isLegend));
     map[f.shortName] = {
       franchise: f,
       retained,
@@ -195,6 +213,8 @@ export function buildAuthoritativeRuntimeMap(
       overseasCount,
       availableSlots: Math.max(0, MAX_SQUAD_SIZE - totalPlayers),
       overseasSlots: Math.max(0, MAX_OVERSEAS_PLAYERS - overseasCount),
+      legendCount: legends.length,
+      legends,
       roleCounts,
     };
   }
@@ -225,7 +245,8 @@ export function commitAtomicPurchase(
   player: AuctionPlayer,
   teamId: string,
   finalBidCr: number,
-  round: "initial" | "accelerated"
+  round: "initial" | "accelerated",
+  auctionType: "normal" | "mega" = "normal"
 ): {
   ok: boolean;
   reason?: string;
@@ -266,7 +287,7 @@ export function commitAtomicPurchase(
     };
   }
 
-  const check = validatePurchase(targetState, player, finalBidCr, allOwnedIds);
+  const check = validatePurchase(targetState, player, finalBidCr, allOwnedIds, auctionType);
   if (!check.allowed) {
     return {
       ok: false,

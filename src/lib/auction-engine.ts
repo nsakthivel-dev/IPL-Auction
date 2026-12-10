@@ -48,9 +48,10 @@ export function canFranchiseBid(
   state: FranchiseRuntimeState,
   player: AuctionPlayer,
   bidAmountCr: number,
-  allOwnedPlayerIds?: Set<string>
+  allOwnedPlayerIds?: Set<string>,
+  auctionType: "normal" | "mega" = "normal"
 ): BidValidationResult {
-  return validatePurchase(state, player, bidAmountCr, allOwnedPlayerIds);
+  return validatePurchase(state, player, bidAmountCr, allOwnedPlayerIds, auctionType);
 }
 
 /**
@@ -75,14 +76,35 @@ export function computeAiMaxValuation(
   const currentCount = state.roleCounts[role];
   const shortage = Math.max(0, idealTargets[role] - currentCount);
 
-  // Base intrinsic value from official reserve price & caps
+  // Mega Auction Legend Valuation
+  if (player.isLegend) {
+    if ((state.legendCount ?? 0) >= 2) return 0;
+    const ovr = player.ovr ?? 88;
+    const baseLegendVal = 6 + Math.max(0, ovr - 84) * 1.4; // ~₹8.8 Cr to ₹21.4 Cr
+    const needBoost = (state.legendCount ?? 0) === 0 ? 1.15 : 1.0;
+    const purseScale = Math.min(1.2, Math.max(0.5, state.purseRemainingCr / 115));
+    let legVal = baseLegendVal * needBoost * purseScale;
+    let hash = 0;
+    const key = `${state.franchise.shortName}:${player.id}`;
+    for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) % 997;
+    legVal *= 0.85 + (hash % 30) / 100;
+    return roundCr(Math.min(legVal, Math.max(player.reservePriceCr, state.purseRemainingCr - 15)));
+  }
+
+  // Base intrinsic value from official reserve price, OVR & caps
   let value = player.reservePriceCr;
 
   const iplCaps = player.caps.ipl ?? 0;
   const t20Caps = player.caps.t20 ?? 0;
   const recent2026 = player.caps.ipl2026 ?? 0;
 
-  if (player.cappedStatus === "Capped") {
+  if (typeof player.ovr === "number" && iplCaps === 0 && t20Caps === 0) {
+    // Mega Auction OVR-based valuation
+    if (player.ovr >= 85) value += 4.5 + (player.ovr - 85) * 0.8;
+    else if (player.ovr >= 80) value += 2.2 + (player.ovr - 80) * 0.45;
+    else if (player.ovr >= 74) value += 0.9 + (player.ovr - 74) * 0.2;
+    else if (player.age <= 23) value += 0.35;
+  } else if (player.cappedStatus === "Capped") {
     value += 0.6;
     value += Math.min(2.8, iplCaps * 0.035);
     value += Math.min(1.6, t20Caps * 0.025);

@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { loadIplDataset, type IplDataset } from "../data-loader";
+import { loadMegaAuctionDataset, type MegaAuctionDataset } from "../mega-auction-loader";
 import { buildFranchiseRuntimeMap, formatCr, getNextBidAmount, roundCr } from "../auction-engine";
 import { buildSetOrderedQueue, getOfficialSetCategory } from "../set-manager";
 import { commitAtomicPurchase, validatePurchase } from "../squad-rules";
@@ -70,7 +71,9 @@ export type RoomBroadcastListener = (roomId: string, snapshot: PublicRoomSnapsho
 
 export class MultiplayerRoomManager {
   private dataset: IplDataset;
+  private megaDataset: MegaAuctionDataset;
   private playerById: Map<string, AuctionPlayer>;
+  private megaPlayerById: Map<string, AuctionPlayer>;
   private validFranchiseIds: Set<string>;
   private rooms = new Map<string, StoredRoomRecord>();
   private roomTimers = new Map<string, NodeJS.Timeout>();
@@ -86,9 +89,32 @@ export class MultiplayerRoomManager {
 
   constructor() {
     this.dataset = loadIplDataset();
+    this.megaDataset = loadMegaAuctionDataset();
     this.playerById = new Map(this.dataset.finalAuctionList.map((p) => [p.id, p]));
+    this.megaPlayerById = new Map(this.megaDataset.finalAuctionList.map((p) => [p.id, p]));
     this.validFranchiseIds = new Set(this.dataset.franchises.map((f) => f.shortName));
     this.hydrateFromDatabase();
+  }
+
+  private getRoomDataset(room: StoredRoomRecord) {
+    if (room.auctionType === "mega") {
+      return {
+        auctionType: "mega" as const,
+        franchises: this.megaDataset.franchises,
+        retainedPlayers: this.megaDataset.retainedPlayers,
+        finalAuctionList: this.megaDataset.finalAuctionList,
+        playerById: this.megaPlayerById,
+        playerStatistics: this.dataset.playerStatistics,
+      };
+    }
+    return {
+      auctionType: "normal" as const,
+      franchises: this.dataset.franchises,
+      retainedPlayers: this.dataset.retainedPlayers,
+      finalAuctionList: this.dataset.finalAuctionList,
+      playerById: this.playerById,
+      playerStatistics: this.dataset.playerStatistics,
+    };
   }
 
   private hydrateFromDatabase() {
@@ -205,7 +231,7 @@ export class MultiplayerRoomManager {
     return p ?? null;
   }
 
-  createRoom(displayName: string): {
+  createRoom(displayName: string, auctionType: "normal" | "mega" = "normal"): {
     ok: true;
     credentials: ClientSessionCredentials;
     snapshot: PublicRoomSnapshot;
@@ -237,6 +263,7 @@ export class MultiplayerRoomManager {
     const room: StoredRoomRecord = {
       roomId,
       roomCode,
+      auctionType,
       hostUserId: userId,
       status: "WAITING",
       maxHumans: MAX_HUMANS,
@@ -703,10 +730,11 @@ export class MultiplayerRoomManager {
       ...room.bots.map((b) => b.franchiseId),
     ]);
 
+    const ds = this.getRoomDataset(room);
     const maxBotsAllowed = Math.max(0, TOTAL_FRANCHISES - room.participants.length);
     let added = 0;
     const now = Date.now();
-    for (const f of this.dataset.franchises) {
+    for (const f of ds.franchises) {
       if (room.bots.length >= maxBotsAllowed) break;
       if (!taken.has(f.shortName)) {
         room.bots.push({ franchiseId: f.shortName, addedAt: now });
@@ -818,7 +846,8 @@ export class MultiplayerRoomManager {
       return { ok: false, error: check.reason || "Room is not ready to start." };
     }
 
-    const queue = buildSetOrderedQueue(this.dataset.finalAuctionList);
+    const ds = this.getRoomDataset(room);
+    const queue = buildSetOrderedQueue(ds.finalAuctionList);
     const firstPlayer = queue[0] ?? null;
     const initLot = {
       ...createInitialLotState(firstPlayer),
@@ -868,9 +897,10 @@ export class MultiplayerRoomManager {
       return { ok: false, error: check.reason || "Room is not ready to start." };
     }
 
+    const ds = this.getRoomDataset(room);
     if (room.status === "STARTING" && room.auctionState && room.auctionState.queueIds.length > 0) {
       const firstId = room.auctionState.queueIds[0];
-      const firstPlayer = firstId ? this.playerById.get(firstId) ?? null : null;
+      const firstPlayer = firstId ? ds.playerById.get(firstId) ?? null : null;
       const initLot = createInitialLotState(firstPlayer);
       const dur = getPhaseDurationMs(initLot.phase);
 
@@ -893,7 +923,7 @@ export class MultiplayerRoomManager {
           ]
         : [];
     } else {
-      const queue = buildSetOrderedQueue(this.dataset.finalAuctionList);
+      const queue = buildSetOrderedQueue(ds.finalAuctionList);
       const firstPlayer = queue[0] ?? null;
       const initLot = createInitialLotState(firstPlayer);
       const dur = getPhaseDurationMs(initLot.phase);
@@ -1214,6 +1244,7 @@ export class MultiplayerRoomManager {
         ...(st.skippedIds ?? []),
       ]);
 
+      const ds = this.getRoomDataset(room);
       const playersToProcess: AuctionPlayer[] = [];
       const seen = new Set<string>();
       for (let i = st.currentIndex; i < st.queueIds.length; i++) {
@@ -1222,7 +1253,7 @@ export class MultiplayerRoomManager {
         const isUnresolvedCurrent =
           i === st.currentIndex && st.lot.player?.id === pid && !st.lot.resolved;
         if (!isUnresolvedCurrent && alreadyProcessed.has(pid)) continue;
-        const player = this.playerById.get(pid);
+        const player = ds.playerById.get(pid);
         if (!player) continue;
         seen.add(pid);
         playersToProcess.push(player);
@@ -1244,13 +1275,13 @@ export class MultiplayerRoomManager {
 
       const bgResult = runBackgroundAuction({
         operationId,
-        franchises: this.dataset.franchises,
-        retainedPlayers: this.dataset.retainedPlayers,
+        franchises: ds.franchises,
+        retainedPlayers: ds.retainedPlayers,
         initialPurchased: st.purchased,
         playersToProcess,
         remainingQueueAfterScope: [],
         excludedTeamIds: humanFranchiseIds,
-        statsMap: this.dataset.playerStatistics,
+        statsMap: ds.playerStatistics,
         round: st.round,
         initialLot,
       });
@@ -1319,8 +1350,9 @@ export class MultiplayerRoomManager {
     }
 
     const st = room.auctionState;
+    const ds = this.getRoomDataset(room);
     const currentId = st.queueIds[st.currentIndex];
-    const currentPlayer = currentId ? this.playerById.get(currentId) ?? null : null;
+    const currentPlayer = currentId ? ds.playerById.get(currentId) ?? null : null;
     if (!currentPlayer) {
       return { ok: false, error: "No active auction set to skip." };
     }
@@ -1537,15 +1569,16 @@ export class MultiplayerRoomManager {
     }>;
   } {
     const st = room.auctionState!;
+    const ds = this.getRoomDataset(room);
     const runtimeMap = buildFranchiseRuntimeMap(
-      this.dataset.franchises,
-      this.dataset.retainedPlayers,
+      ds.franchises,
+      ds.retainedPlayers,
       st.purchased
     );
     const analysesCache = Object.fromEntries(
       Object.entries(runtimeMap).map(([tid, rt]) => [
         tid,
-        analyzeFranchiseSquad(rt, this.dataset.playerStatistics),
+        analyzeFranchiseSquad(rt, ds.playerStatistics),
       ])
     );
 
@@ -1563,7 +1596,7 @@ export class MultiplayerRoomManager {
         currentBid,
         leader,
         withdrawn,
-        this.dataset.playerStatistics,
+        ds.playerStatistics,
         analysesCache,
         undefined,
         excludedTeamIds
@@ -1584,13 +1617,14 @@ export class MultiplayerRoomManager {
 
     if (leader && currentBid !== null) {
       const commit = commitAtomicPurchase(
-        this.dataset.franchises,
-        this.dataset.retainedPlayers,
+        ds.franchises,
+        ds.retainedPlayers,
         st.purchased,
         player,
         leader,
         currentBid,
-        st.round
+        st.round,
+        ds.auctionType
       );
       if (commit.ok) {
         st.purchased = commit.purchasedPlayers;
@@ -1840,20 +1874,21 @@ export class MultiplayerRoomManager {
       try {
         this.aiCheckCountdown.set(room.roomId, 0);
 
+        const ds = this.getRoomDataset(room);
         const remainingPool = st.queueIds
           .slice(st.currentIndex + 1)
-          .map((id) => this.playerById.get(id))
+          .map((id) => ds.playerById.get(id))
           .filter((p): p is AuctionPlayer => Boolean(p));
 
         const bgResult = runBackgroundAuction({
           operationId,
-          franchises: this.dataset.franchises,
-          retainedPlayers: this.dataset.retainedPlayers,
+          franchises: ds.franchises,
+          retainedPlayers: ds.retainedPlayers,
           initialPurchased: st.purchased,
           playersToProcess: [player],
           remainingQueueAfterScope: remainingPool,
           excludedTeamIds: humanFranchiseIds,
-          statsMap: this.dataset.playerStatistics,
+          statsMap: ds.playerStatistics,
           round: st.round,
           initialLot: {
             playerId: player.id,
@@ -2024,9 +2059,10 @@ export class MultiplayerRoomManager {
       return { ok: false, error: "Your franchise already withdrew from this lot." };
     }
 
+    const ds = this.getRoomDataset(room);
     const runtimeMap = buildFranchiseRuntimeMap(
-      this.dataset.franchises,
-      this.dataset.retainedPlayers,
+      ds.franchises,
+      ds.retainedPlayers,
       st.purchased
     );
     const teamState = runtimeMap[teamId];
@@ -2035,7 +2071,7 @@ export class MultiplayerRoomManager {
     }
 
     const nextBidCr = getNextBidAmount(lot.currentBidCr, lot.player.reservePriceCr);
-    const check = validatePurchase(teamState, lot.player, nextBidCr);
+    const check = validatePurchase(teamState, lot.player, nextBidCr, undefined, ds.auctionType);
     if (!check.allowed) {
       return { ok: false, error: check.reason || "Bid rejected by squad rules." };
     }
@@ -2320,9 +2356,10 @@ export class MultiplayerRoomManager {
     const st = room.auctionState;
     if (!st || !st.lot.player || st.lot.resolved) return false;
 
+    const ds = this.getRoomDataset(room);
     const runtimeMap = buildFranchiseRuntimeMap(
-      this.dataset.franchises,
-      this.dataset.retainedPlayers,
+      ds.franchises,
+      ds.retainedPlayers,
       st.purchased
     );
     const humanFranchiseIds = new Set(
@@ -2333,12 +2370,12 @@ export class MultiplayerRoomManager {
 
     const remainingPool = st.queueIds
       .slice(st.currentIndex + 1)
-      .map((id) => this.playerById.get(id))
+      .map((id) => ds.playerById.get(id))
       .filter((p): p is AuctionPlayer => Boolean(p));
 
     const analysesCache: Record<string, ReturnType<typeof analyzeFranchiseSquad>> = {};
     for (const [tid, fState] of Object.entries(runtimeMap)) {
-      analysesCache[tid] = analyzeFranchiseSquad(fState, this.dataset.playerStatistics);
+      analysesCache[tid] = analyzeFranchiseSquad(fState, ds.playerStatistics);
     }
 
     const res = evaluateAllAiFranchises(
@@ -2349,7 +2386,7 @@ export class MultiplayerRoomManager {
       st.lot.currentBidCr,
       st.lot.leaderTeamId,
       new Set(st.lot.withdrawnTeams),
-      this.dataset.playerStatistics,
+      ds.playerStatistics,
       analysesCache,
       st.lot.phase,
       humanFranchiseIds
@@ -2374,7 +2411,7 @@ export class MultiplayerRoomManager {
       const { teamId, amountCr } = res.winningBid;
       // Double-check bot never bids for human franchise & passes validatePurchase
       if (!humanFranchiseIds.has(teamId)) {
-        const check = validatePurchase(runtimeMap[teamId], st.lot.player, amountCr);
+        const check = validatePurchase(runtimeMap[teamId], st.lot.player, amountCr, undefined, ds.auctionType);
         if (check.allowed) {
           const isOpening = st.lot.currentBidCr === null;
           const inc = isOpening ? amountCr : roundCr(amountCr - st.lot.currentBidCr!);
@@ -2492,18 +2529,20 @@ export class MultiplayerRoomManager {
     const st = room.auctionState;
     if (!st || !st.lot.player || st.lot.resolved) return;
 
+    const ds = this.getRoomDataset(room);
     const player = st.lot.player;
     if (st.lot.leaderTeamId && st.lot.currentBidCr !== null) {
       const winTeam = st.lot.leaderTeamId;
       const winPrice = st.lot.currentBidCr;
       const commit = commitAtomicPurchase(
-        this.dataset.franchises,
-        this.dataset.retainedPlayers,
+        ds.franchises,
+        ds.retainedPlayers,
         st.purchased,
         player,
         winTeam,
         winPrice,
-        st.round
+        st.round,
+        ds.auctionType
       );
 
       if (!commit.ok) {
@@ -2545,9 +2584,20 @@ export class MultiplayerRoomManager {
         `SOLD: ${player.name} → ${winTeam} for ${formatCr(winPrice)}`
       );
     } else {
-      st.unsoldIds = st.unsoldIds.includes(player.id)
-        ? st.unsoldIds
-        : [...st.unsoldIds, player.id];
+      if (ds.auctionType === "mega" && player.isLegend) {
+        // Re-queue unsold legend right before Set 03 (normal sets)
+        const firstNormalIdx = st.queueIds.findIndex((pid, idx) => {
+          if (idx <= st.currentIndex) return false;
+          const p = ds.playerById.get(pid);
+          return Boolean(p && !p.isLegend);
+        });
+        const insertAt = firstNormalIdx >= 0 ? firstNormalIdx : st.queueIds.length;
+        st.queueIds.splice(insertAt, 0, player.id);
+      } else {
+        st.unsoldIds = st.unsoldIds.includes(player.id)
+          ? st.unsoldIds
+          : [...st.unsoldIds, player.id];
+      }
       st.lot = { ...st.lot, phase: "UNSOLD", resolved: true };
       st.countdownMs = 1500;
       st.phaseDurationMs = st.countdownMs;
@@ -2570,10 +2620,11 @@ export class MultiplayerRoomManager {
     const st = room.auctionState;
     if (!st) return;
 
+    const ds = this.getRoomDataset(room);
     const nextIdx = st.currentIndex + 1;
     if (nextIdx < st.queueIds.length) {
       st.currentIndex = nextIdx;
-      const nextPlayer = this.playerById.get(st.queueIds[nextIdx]) ?? null;
+      const nextPlayer = ds.playerById.get(st.queueIds[nextIdx]) ?? null;
       const initLot = createInitialLotState(nextPlayer);
 
       const inAiOnlySet =
@@ -2673,11 +2724,12 @@ export class MultiplayerRoomManager {
   }
 
   buildPublicSnapshot(room: StoredRoomRecord): PublicRoomSnapshot {
+    const ds = this.getRoomDataset(room);
     const st = room.auctionState;
     const purchased = st?.purchased ?? [];
     const runtimeMap = buildFranchiseRuntimeMap(
-      this.dataset.franchises,
-      this.dataset.retainedPlayers,
+      ds.franchises,
+      ds.retainedPlayers,
       purchased
     );
     const currentPlayer = st?.lot.player ?? null;
@@ -2707,7 +2759,7 @@ export class MultiplayerRoomManager {
       for (let i = st.currentIndex + 1; i < st.queueIds.length; i++) {
         const pid = st.queueIds[i];
         if (processedIds.has(pid) || seenIds.has(pid)) continue;
-        const p = this.playerById.get(pid);
+        const p = ds.playerById.get(pid);
         if (!p || p.setNo !== currentPlayer.setNo) continue;
         seenIds.add(pid);
         remainingSetPlayers.push({
@@ -2745,6 +2797,7 @@ export class MultiplayerRoomManager {
     return {
       roomId: room.roomId,
       roomCode: room.roomCode,
+      auctionType: ds.auctionType,
       hostUserId: room.hostUserId,
       status: room.status,
       maxHumans: room.maxHumans,
