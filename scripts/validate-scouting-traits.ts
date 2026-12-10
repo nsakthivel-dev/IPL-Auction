@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { loadIplDataset } from "../src/lib/data-loader";
 import { loadMegaAuctionDataset } from "../src/lib/mega-auction-loader";
 import { getPlayerIntelligence, getTraitExplanation } from "../src/lib/player-intelligence";
-import { getPlayerIntelligence as getGameIntel } from "../../IPLGame/shared/playerIntelligence";
 import intel498 from "../IPL_498_Player_Intelligence_Corrected.json";
 import megaIntel from "../data/mega-player-intelligence.json";
-import iplGameIntel from "../../IPLGame/shared/playerIntelligence.json";
 
 const PLACEHOLDERS = new Set([
   "",
@@ -27,12 +27,18 @@ function main() {
   const regularPlayers = megaDs.finalAuctionList.filter((p) => !p.isLegend);
   const legendPlayers = megaDs.finalAuctionList.filter((p) => p.isLegend);
 
+  const iplGamePath = path.resolve(__dirname, "../../IPLGame/shared/playerIntelligence.json");
+  const iplGameRecords: Record<string, any> | null = fs.existsSync(iplGamePath)
+    ? (JSON.parse(fs.readFileSync(iplGamePath, "utf8")).records ?? null)
+    : null;
+
   let regComplete = 0;
   for (const p of regularPlayers) {
     const aIntel = getPlayerIntelligence(p.id, p.name);
-    const gIntel = getGameIntel(p.id, p.name);
     assert.ok(aIntel, `Missing Auction intel for regular player ${p.id}`);
-    assert.ok(gIntel, `Missing IPLGame intel for regular player ${p.id}`);
+    if (iplGameRecords) {
+      assert.ok(iplGameRecords[p.id], `Missing IPLGame intel for regular player ${p.id}`);
+    }
     assert.equal(isInvalid(aIntel.primaryTrait), false, `Invalid primaryTrait for ${p.id}`);
     assert.equal(isInvalid(aIntel.secondaryTrait), false, `Invalid secondaryTrait for ${p.id}`);
     assert.equal(isInvalid(aIntel.weakness), false, `Invalid weakness for ${p.id}`);
@@ -44,9 +50,10 @@ function main() {
   let legComplete = 0;
   for (const p of legendPlayers) {
     const aIntel = getPlayerIntelligence(p.id, p.name);
-    const gIntel = getGameIntel(p.id, p.name);
     assert.ok(aIntel, `Missing Auction intel for legend ${p.id}`);
-    assert.ok(gIntel, `Missing IPLGame intel for legend ${p.id}`);
+    if (iplGameRecords) {
+      assert.ok(iplGameRecords[p.id], `Missing IPLGame intel for legend ${p.id}`);
+    }
     assert.equal(isInvalid(aIntel.primaryTrait), false, `Invalid primaryTrait for legend ${p.id}`);
     assert.equal(isInvalid(aIntel.secondaryTrait), false, `Invalid secondaryTrait for legend ${p.id}`);
     assert.equal(isInvalid(aIntel.weakness), false, `Invalid weakness for legend ${p.id}`);
@@ -66,7 +73,7 @@ function main() {
 
   const total498 = Object.keys((intel498 as any).records || {}).length;
   const totalMegaExtra = Object.keys((megaIntel as any).records || {}).length;
-  const totalGame = Object.keys((iplGameIntel as any).records || {}).length;
+  const totalGame = iplGameRecords ? Object.keys(iplGameRecords).length : 0;
 
   console.log("=== VALIDATION REPORT ===");
   console.log(`Regular Players (Mega Pool): ${regComplete}/${regularPlayers.length} (100%)`);

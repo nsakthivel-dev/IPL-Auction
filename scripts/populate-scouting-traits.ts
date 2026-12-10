@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import intel498 from "../IPL_498_Player_Intelligence_Corrected.json";
-import iplGameIntel from "../../IPLGame/shared/playerIntelligence.json";
 
 function parseCsvLine(line: string): string[] {
   const out: string[] = [];
@@ -167,7 +166,13 @@ function main() {
     meta?: Record<string, unknown>;
     records: Record<string, any>;
   };
-  const iplGameClone = JSON.parse(JSON.stringify(iplGameIntel)) as {
+  const iplGamePath = path.resolve(__dirname, "../../IPLGame/shared/playerIntelligence.json");
+  const hasIplGame = fs.existsSync(iplGamePath);
+  const iplGameClone = (
+    hasIplGame
+      ? JSON.parse(fs.readFileSync(iplGamePath, "utf8"))
+      : { records: {} }
+  ) as {
     meta?: Record<string, unknown>;
     records: Record<string, any>;
   };
@@ -371,12 +376,14 @@ function main() {
   // Write updated Mega CSV
   fs.writeFileSync(csvPath, updatedCsvLines.join("\n") + "\n", "utf8");
 
-  // Write updated IPLGame shared/playerIntelligence.json
-  fs.writeFileSync(
-    path.resolve(__dirname, "../../IPLGame/shared/playerIntelligence.json"),
-    JSON.stringify(iplGameClone, null, 2),
-    "utf8"
-  );
+  // Write updated IPLGame shared/playerIntelligence.json if sibling repo is present
+  if (hasIplGame) {
+    fs.writeFileSync(
+      iplGamePath,
+      JSON.stringify(iplGameClone, null, 2),
+      "utf8"
+    );
+  }
 
   console.log("=== TRAIT POPULATION COMPLETE ===");
   console.log("Fixed 498 JSON weaknesses:", fixed498Weaknesses);
