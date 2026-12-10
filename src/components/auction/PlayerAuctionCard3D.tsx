@@ -41,8 +41,26 @@ export function PlayerAuctionCard3D({
     setTilt({ rx: 0, ry: 0 });
   }, [player.id]);
 
-  const intel = getPlayerIntelligence(player.id, player.name);
-  const rarity = getCardRarity(intel?.ovr);
+  const lookupIntel = getPlayerIntelligence(player.id, player.name);
+  const intel = lookupIntel ?? (player.primaryTrait || player.secondaryTrait || player.weakness
+    ? {
+        playerId: player.id,
+        playerName: player.name,
+        role: player.role,
+        nationality: player.country,
+        battingStyle: player.battingHand,
+        bowlingStyle: player.bowlingStyle,
+        ovr: player.ovr ?? 78,
+        ratingConfidence: "Medium" as const,
+        primaryTrait: player.primaryTrait || "",
+        secondaryTrait: player.secondaryTrait || "",
+        weakness: player.weakness || "",
+        traitConfidence: (player.isLegend ? "High" : "Medium") as "High" | "Medium",
+        traitEvidence: `${player.role} • ${player.country}`,
+        gameplayImpact: "",
+      }
+    : null);
+  const rarity = getCardRarity(intel?.ovr ?? player.ovr);
   const flag = getCountryFlag(player.country);
   const displayBidCr = currentBidCr ?? player.reservePriceCr;
 
