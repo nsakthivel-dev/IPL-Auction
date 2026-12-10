@@ -395,6 +395,7 @@ export function AuctionApp({
         excludedTeamIds: new Set([selectedTeamId]),
         statsMap: dataset.playerStatistics,
         round,
+        auctionType,
         initialLot:
           lotSnapshot && lotSnapshot.lot.player && !lotSnapshot.lot.resolved
             ? {

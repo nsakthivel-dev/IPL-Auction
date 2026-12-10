@@ -11,6 +11,10 @@ import { validatePurchase } from "@/lib/squad-rules";
 import {
   evaluateAllAiFranchises,
 } from "@/lib/ai/bidding-engine";
+import {
+  evaluateMegaAiFranchises,
+  megaAuctionAIController,
+} from "@/lib/ai/mega";
 import { runBackgroundAuction } from "@/lib/ai/background-auction";
 import { analyzeFranchiseSquad } from "@/lib/ai/squad-analyzer";
 import { playBidSound, playGavelSound } from "@/lib/ai/sound";
@@ -315,22 +319,47 @@ export function AuctionFloor({
     return () => clearTimeout(timer);
   }, [auctionStarted, lot.resolved, lot.phase, isPaused, onAdvanceLot]);
 
+  // Async background preparation for Mega Auction AI before live bidding
+  useEffect(() => {
+    if (auctionType !== "mega" || !auctionStarted || auctionQueue.length === 0) return;
+    const franchises = Object.values(runtimeMap).map((s) => s.franchise);
+    void megaAuctionAIController.prepareAsync(
+      franchises,
+      auctionQueue,
+      statsMap,
+      new Set([userTeamId])
+    );
+  }, [auctionType, auctionStarted, auctionQueue, runtimeMap, statsMap, userTeamId]);
+
   const runAiStep = useCallback(
     (advanceOnNoBid: boolean): boolean => {
       if (!auctionStarted || isPaused || !lot.player || lot.resolved) return false;
 
-      const res = evaluateAllAiFranchises(
-        runtimeMap,
-        userTeamId,
-        lot.player,
-        remainingPool,
-        lot.currentBidCr,
-        lot.leaderTeamId,
-        new Set(lot.withdrawnTeams),
-        statsMap,
-        analysesCache,
-        lot.phase
-      );
+      const res =
+        auctionType === "mega"
+          ? evaluateMegaAiFranchises(
+              runtimeMap,
+              userTeamId,
+              lot.player,
+              remainingPool,
+              lot.currentBidCr,
+              lot.leaderTeamId,
+              new Set(lot.withdrawnTeams),
+              statsMap,
+              lot.phase
+            )
+          : evaluateAllAiFranchises(
+              runtimeMap,
+              userTeamId,
+              lot.player,
+              remainingPool,
+              lot.currentBidCr,
+              lot.leaderTeamId,
+              new Set(lot.withdrawnTeams),
+              statsMap,
+              analysesCache,
+              lot.phase
+            );
 
       const newReasons: Record<string, string> = {};
       if (res.newlyWithdrawn.length > 0) {
@@ -622,6 +651,7 @@ export function AuctionFloor({
       excludedTeamIds: new Set([userTeamId]),
       statsMap: statsMap,
       round,
+      auctionType,
       initialLot: {
         playerId: currentPlayer.id,
         currentBidCr: lot.currentBidCr,
@@ -674,6 +704,7 @@ export function AuctionFloor({
       excludedTeamIds: new Set([userTeamId]),
       statsMap,
       round,
+      auctionType,
       initialLot:
         !lot.resolved && lot.player
           ? {

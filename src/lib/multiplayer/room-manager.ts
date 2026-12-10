@@ -6,6 +6,7 @@ import { buildSetOrderedQueue, getOfficialSetCategory } from "../set-manager";
 import { commitAtomicPurchase, validatePurchase } from "../squad-rules";
 import { runBackgroundAuction } from "../ai/background-auction";
 import { evaluateAllAiFranchises } from "../ai/bidding-engine";
+import { MegaAuctionAIController } from "../ai/mega";
 import { analyzeFranchiseSquad } from "../ai/squad-analyzer";
 import {
   createInitialLotState,
@@ -85,7 +86,17 @@ export class MultiplayerRoomManager {
   private lastBidAt = new Map<string, number>();
   private processedRequestIds = new Set<string>();
   private backgroundOpLocks = new Map<string, { operationId: string; statusLabel: string }>();
+  private megaControllers = new Map<string, MegaAuctionAIController>();
   private listeners = new Set<RoomBroadcastListener>();
+
+  private getMegaController(roomId: string): MegaAuctionAIController {
+    let ctrl = this.megaControllers.get(roomId);
+    if (!ctrl) {
+      ctrl = new MegaAuctionAIController();
+      this.megaControllers.set(roomId, ctrl);
+    }
+    return ctrl;
+  }
 
   constructor() {
     this.dataset = loadIplDataset();
@@ -1283,6 +1294,7 @@ export class MultiplayerRoomManager {
         excludedTeamIds: humanFranchiseIds,
         statsMap: ds.playerStatistics,
         round: st.round,
+        auctionType: room.auctionType,
         initialLot,
       });
 
@@ -1587,20 +1599,35 @@ export class MultiplayerRoomManager {
     const lotBids = [...initialBids];
     const withdrawn = new Set<string>(withdrawnTeams);
 
+    const megaCtrl = room.auctionType === "mega" ? this.getMegaController(room.roomId) : null;
+
     for (let step = 0; step < 75; step++) {
-      const res = evaluateAllAiFranchises(
-        runtimeMap,
-        "",
-        player,
-        remainingPool,
-        currentBid,
-        leader,
-        withdrawn,
-        ds.playerStatistics,
-        analysesCache,
-        undefined,
-        excludedTeamIds
-      );
+      const res = megaCtrl
+        ? megaCtrl.evaluateLiveStep(
+            runtimeMap,
+            "",
+            player,
+            remainingPool,
+            currentBid,
+            leader,
+            withdrawn,
+            ds.playerStatistics,
+            undefined,
+            excludedTeamIds
+          )
+        : evaluateAllAiFranchises(
+            runtimeMap,
+            "",
+            player,
+            remainingPool,
+            currentBid,
+            leader,
+            withdrawn,
+            ds.playerStatistics,
+            analysesCache,
+            undefined,
+            excludedTeamIds
+          );
       for (const w of res.newlyWithdrawn) {
         withdrawn.add(w.teamId);
       }
@@ -1752,6 +1779,7 @@ export class MultiplayerRoomManager {
         excludedTeamIds: humanFranchiseIds,
         statsMap: this.dataset.playerStatistics,
         round: st.round,
+        auctionType: room.auctionType,
         initialLot,
       });
 
@@ -1890,6 +1918,7 @@ export class MultiplayerRoomManager {
           excludedTeamIds: humanFranchiseIds,
           statsMap: ds.playerStatistics,
           round: st.round,
+          auctionType: room.auctionType,
           initialLot: {
             playerId: player.id,
             currentBidCr: st.lot.currentBidCr,
@@ -2378,19 +2407,33 @@ export class MultiplayerRoomManager {
       analysesCache[tid] = analyzeFranchiseSquad(fState, ds.playerStatistics);
     }
 
-    const res = evaluateAllAiFranchises(
-      runtimeMap,
-      "",
-      st.lot.player,
-      remainingPool,
-      st.lot.currentBidCr,
-      st.lot.leaderTeamId,
-      new Set(st.lot.withdrawnTeams),
-      ds.playerStatistics,
-      analysesCache,
-      st.lot.phase,
-      humanFranchiseIds
-    );
+    const res =
+      room.auctionType === "mega"
+        ? this.getMegaController(room.roomId).evaluateLiveStep(
+            runtimeMap,
+            "",
+            st.lot.player,
+            remainingPool,
+            st.lot.currentBidCr,
+            st.lot.leaderTeamId,
+            new Set(st.lot.withdrawnTeams),
+            ds.playerStatistics,
+            st.lot.phase,
+            humanFranchiseIds
+          )
+        : evaluateAllAiFranchises(
+            runtimeMap,
+            "",
+            st.lot.player,
+            remainingPool,
+            st.lot.currentBidCr,
+            st.lot.leaderTeamId,
+            new Set(st.lot.withdrawnTeams),
+            ds.playerStatistics,
+            analysesCache,
+            st.lot.phase,
+            humanFranchiseIds
+          );
 
     const newReasons: Record<string, string> = {};
     for (const w of res.newlyWithdrawn) {

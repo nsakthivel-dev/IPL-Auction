@@ -8,6 +8,7 @@ import type {
   RetainedPlayer,
 } from "@/lib/types";
 import { evaluateAllAiFranchises } from "./bidding-engine";
+import { MegaAuctionAIController } from "./mega";
 import { analyzeFranchiseSquad, type FranchiseSquadAnalysis } from "./squad-analyzer";
 
 export interface BackgroundBidEntry {
@@ -42,6 +43,7 @@ export interface BackgroundAuctionInput {
   excludedTeamIds: Set<string>;
   statsMap?: Record<string, PlayerStatistics>;
   round: "initial" | "accelerated";
+  auctionType?: "normal" | "mega";
   initialLot?: BackgroundInitialLotState | null;
 }
 
@@ -74,8 +76,12 @@ export function runBackgroundAuction(input: BackgroundAuctionInput): BackgroundA
     excludedTeamIds,
     statsMap,
     round,
+    auctionType = "normal",
     initialLot,
   } = input;
+
+  const isMega = auctionType === "mega";
+  const megaController = isMega ? new MegaAuctionAIController() : null;
 
   let runningPurchased = [...initialPurchased];
   const alreadyPurchasedIds = new Set<string>(runningPurchased.map((p) => p.id));
@@ -119,19 +125,32 @@ export function runBackgroundAuction(input: BackgroundAuctionInput): BackgroundA
       : [];
 
     for (let step = 0; step < 75; step++) {
-      const res = evaluateAllAiFranchises(
-        runtimeMap,
-        "",
-        player,
-        remainingPool,
-        currentBid,
-        leader,
-        withdrawn,
-        statsMap,
-        analysesCache,
-        undefined,
-        excludedTeamIds
-      );
+      const res = isMega && megaController
+        ? megaController.evaluateLiveStep(
+            runtimeMap,
+            "",
+            player,
+            remainingPool,
+            currentBid,
+            leader,
+            withdrawn,
+            statsMap,
+            undefined,
+            excludedTeamIds
+          )
+        : evaluateAllAiFranchises(
+            runtimeMap,
+            "",
+            player,
+            remainingPool,
+            currentBid,
+            leader,
+            withdrawn,
+            statsMap,
+            analysesCache,
+            undefined,
+            excludedTeamIds
+          );
       for (const w of res.newlyWithdrawn) {
         withdrawn.add(w.teamId);
       }
@@ -167,6 +186,9 @@ export function runBackgroundAuction(input: BackgroundAuctionInput): BackgroundA
         if (runtimeMap[leader]) {
           analysesCache[leader] = analyzeFranchiseSquad(runtimeMap[leader], statsMap);
         }
+        if (isMega && megaController) {
+          megaController.onPlayerSold(player, leader, currentBid, runtimeMap);
+        }
         soldResults.push({
           player,
           teamId: leader,
@@ -178,6 +200,9 @@ export function runBackgroundAuction(input: BackgroundAuctionInput): BackgroundA
       }
     }
 
+    if (isMega && megaController) {
+      megaController.onPlayerUnsold(player, runtimeMap);
+    }
     unsoldResults.push(player);
   }
 
