@@ -132,6 +132,7 @@ export interface MultiplayerAuctionState {
   nextSetCode?: string | null;
   nextSetName?: string | null;
   completedSetNos?: number[];
+  skippedSetNos?: number[];
   setProgressionVersion?: number;
   userSkippedTeams?: string[];
   currentLotBids?: SoldPlayerBidEntry[];
@@ -184,6 +185,7 @@ export interface PublicRoomSnapshot {
   nextSetCode?: string | null;
   nextSetName?: string | null;
   completedSetNos?: number[];
+  skippedSetNos?: number[];
   setProgressionVersion?: number;
   userSkippedTeams: string[];
   skipPoll: SkipSetPoll | null;

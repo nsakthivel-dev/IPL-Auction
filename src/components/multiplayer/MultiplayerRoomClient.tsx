@@ -422,6 +422,7 @@ export function MultiplayerRoomClient({
               activeSetNo={snapshot.activeSetNo ?? snapshot.currentPlayer?.setNo ?? null}
               nextSetNo={snapshot.nextSetNo ?? null}
               completedSetNos={snapshot.completedSetNos}
+              skippedSetNos={snapshot.skippedSetNos ?? []}
               onInspectPlayer={setInspectedPlayer}
               onReturnToFloor={() => setActiveTab("floor")}
             />

@@ -1,5 +1,6 @@
 import { buildFranchiseRuntimeMap, roundCr } from "../auction-engine";
 import { loadIplDataset } from "../data-loader";
+import { loadMegaAuctionDataset } from "../mega-auction-loader";
 import { normalizeTeamCode, TEAM_BY_CODE } from "../team-config";
 import { getRoomDatabase, type StoredRoomRecord } from "./room-db";
 import type {
@@ -10,7 +11,7 @@ import type {
 export function buildFinalAuctionResults(
   room: StoredRoomRecord
 ): FinalAuctionResultsPayload {
-  const dataset = loadIplDataset();
+  const dataset = room.auctionType === "mega" ? loadMegaAuctionDataset() : loadIplDataset();
   const st = room.auctionState;
   const purchased = (st?.purchased ?? []).map((p) => ({
     ...p,

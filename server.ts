@@ -295,6 +295,15 @@ app.prepare().then(() => {
       ack?.(manager.requestSkipSet(auth.roomId, auth.userId));
     });
 
+    socket.on("room:skip_set", (ack?: (res: unknown) => void) => {
+      const auth = requireAuth();
+      if (!auth) {
+        ack?.({ ok: false, error: "Unauthorized." });
+        return;
+      }
+      ack?.(manager.requestSkipSet(auth.roomId, auth.userId));
+    });
+
     socket.on(
       "room:skip_poll_vote",
       (payload: { pollId: string; vote: "SKIP" | "CONTINUE" }, ack?: (res: unknown) => void) => {

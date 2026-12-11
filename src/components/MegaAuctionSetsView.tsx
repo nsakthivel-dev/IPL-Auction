@@ -27,12 +27,13 @@ interface Props {
   activeSetNo: number | null;
   nextSetNo?: number | null;
   completedSetNos?: number[];
+  skippedSetNos?: number[];
   isCompleted?: boolean;
   onInspectPlayer: (p: InspectablePlayer) => void;
   onReturnToFloor?: () => void;
 }
 
-type MegaSetStatus = "ACTIVE" | "UPCOMING" | "LOCKED" | "COMPLETED";
+type MegaSetStatus = "ACTIVE" | "UPCOMING" | "LOCKED" | "COMPLETED" | "SKIPPED";
 
 interface MegaSetGroup {
   setNo: number;
@@ -57,6 +58,7 @@ export function MegaAuctionSetsView({
   activeSetNo,
   nextSetNo = null,
   completedSetNos,
+  skippedSetNos,
   isCompleted = false,
   onInspectPlayer,
   onReturnToFloor,
@@ -79,6 +81,10 @@ export function MegaAuctionSetsView({
   const completedSetLookup = useMemo(
     () => new Set(completedSetNos ?? []),
     [completedSetNos]
+  );
+  const skippedSetLookup = useMemo(
+    () => new Set(skippedSetNos ?? []),
+    [skippedSetNos]
   );
 
   const sets = useMemo<MegaSetGroup[]>(() => {
@@ -115,10 +121,12 @@ export function MegaAuctionSetsView({
       }
 
       let status: MegaSetStatus = "LOCKED";
-      if (isCompleted) {
-        status = "COMPLETED";
-      } else if (activeSetNo !== null && setNo === activeSetNo) {
+      if (activeSetNo !== null && setNo === activeSetNo && !isCompleted) {
         status = "ACTIVE";
+      } else if (skippedSetLookup.has(setNo)) {
+        status = "SKIPPED";
+      } else if (isCompleted) {
+        status = "COMPLETED";
       } else if (
         completedSetLookup.has(setNo) ||
         (activeIdx >= 0 && idx < activeIdx) ||
@@ -311,7 +319,7 @@ export function MegaAuctionSetsView({
           />
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          {(["ALL", "ACTIVE", "UPCOMING", "LOCKED", "COMPLETED"] as const).map((st) => (
+          {(["ALL", "ACTIVE", "UPCOMING", "SKIPPED", "LOCKED", "COMPLETED"] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -386,6 +394,11 @@ export function MegaAuctionSetsView({
                     <span className="inline-flex items-center gap-1 rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 text-[10px] font-bold uppercase text-slate-400">
                       <Lock className="h-2.5 w-2.5" />
                       LOCKED
+                    </span>
+                  )}
+                  {setGroup.status === "SKIPPED" && (
+                    <span className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold uppercase text-amber-300">
+                      SKIPPED
                     </span>
                   )}
                   {setGroup.status === "COMPLETED" && (

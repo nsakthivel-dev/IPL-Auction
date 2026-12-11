@@ -20,7 +20,7 @@ export async function GET(
     return NextResponse.json({ ok: false, error: "Missing credentials." }, { status: 401 });
   }
 
-  const state = getParticipantIntegrationState(roomId, userId, sessionToken);
+  const state = await getParticipantIntegrationState(roomId, userId, sessionToken);
   if (!state.ok) {
     return NextResponse.json(state, { status: 401 });
   }

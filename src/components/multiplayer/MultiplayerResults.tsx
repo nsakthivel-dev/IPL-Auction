@@ -77,7 +77,7 @@ export function MultiplayerResults({
     if (isSoloMode || !currentUserId || !sessionToken) return;
 
     let cancelled = false;
-    (async () => {
+    const checkIntegrationState = async () => {
       try {
         const res = await fetch(
           `/api/multiplayer/room/${encodeURIComponent(snapshot.roomId)}/launch-game`,
@@ -88,7 +88,7 @@ export function MultiplayerResults({
             },
           }
         );
-        if (!res.ok) return;
+        if (!res.ok) return false;
         const data = await res.json();
         if (!cancelled && data.ok && data.launched && data.invite) {
           setInvitation({
@@ -98,11 +98,20 @@ export function MultiplayerResults({
             inviteToken: data.invite.inviteToken,
             joinUrl: data.invite.joinUrl,
           });
+          return true;
         }
       } catch {
         // Ignore transient network errors on initial check
       }
-    })();
+      return false;
+    };
+
+    void checkIntegrationState();
+    const pollTimer = !isHost
+      ? setInterval(() => {
+          void checkIntegrationState();
+        }, 4000)
+      : null;
 
     const socket = getMultiplayerSocket();
     const onInvitation = (payload: CricketInviteNotification) => {
@@ -114,9 +123,10 @@ export function MultiplayerResults({
 
     return () => {
       cancelled = true;
+      if (pollTimer) clearInterval(pollTimer);
       socket.off("cricket_game:invitation", onInvitation);
     };
-  }, [isSoloMode, snapshot.roomId, currentUserId, sessionToken]);
+  }, [isSoloMode, isHost, snapshot.roomId, currentUserId, sessionToken]);
 
   const activeLaunchSteps = isSoloMode ? SOLO_LAUNCH_STEPS : LAUNCH_STEPS;
 

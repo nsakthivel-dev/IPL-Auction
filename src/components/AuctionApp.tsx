@@ -487,6 +487,20 @@ export function AuctionApp({
       (round === "accelerated" || unsoldPool.length === 0));
   const isFloorPhase = activeTab === "auction" && !isAuctionCompleted;
 
+  const persistedSoloResultRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (!isAuctionCompleted || !hydrated || !selectedTeamId) return;
+    if (persistedSoloResultRef.current === sessionId) return;
+    persistedSoloResultRef.current = sessionId;
+    fetch("/api/solo/results", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ snapshot: finalSoloSnapshot }),
+    }).catch(() => {
+      persistedSoloResultRef.current = null;
+    });
+  }, [isAuctionCompleted, hydrated, selectedTeamId, sessionId]);
+
   const notAuctionedIds = useMemo(() => {
     if (!isAuctionCompleted) return [];
     const soldSet = new Set(purchasedPlayers.map((p) => p.id));

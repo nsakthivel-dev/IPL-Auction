@@ -5,6 +5,7 @@ import { ArrowLeft, Trophy } from "lucide-react";
 import { formatCr } from "@/lib/auction-engine";
 import { getPublicAuctionResults } from "@/lib/multiplayer/results-store";
 import { FranchiseSquadCard } from "@/components/results/FranchiseSquadCard";
+import { ResultsSimulatorLaunchButton } from "@/components/results/ResultsSimulatorLaunchButton";
 
 export const dynamic = "force-dynamic";
 
@@ -56,13 +57,16 @@ export default async function PublicAuctionResultsPage({ params }: PageProps) {
             </div>
           </Link>
 
-          <Link
-            href="/mode"
-            className="inline-flex items-center gap-1.5 border border-white/15 bg-[#090f1d] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:border-amber-400/50"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Auction Simulator
-          </Link>
+          <div className="flex flex-wrap items-center gap-3">
+            <ResultsSimulatorLaunchButton auctionId={results.auctionId} />
+            <Link
+              href="/mode"
+              className="inline-flex items-center gap-1.5 border border-white/15 bg-[#090f1d] px-3.5 py-2 text-xs font-bold uppercase tracking-wider text-slate-200 hover:border-amber-400/50"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              Auction Simulator
+            </Link>
+          </div>
         </div>
       </header>
 

@@ -368,26 +368,21 @@ export function MultiplayerAuctionFloor({
                 </button>
               )}
 
-              {me && currentPlayer && !isAiOnlySet && (
+              {me && isHost && currentPlayer && !isAiOnlySet && (
                 <button
                   onClick={onRequestSkipSet}
-                  disabled={poll?.status === "ACTIVE"}
-                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${poll?.status === "ACTIVE"
-                    ? "cursor-not-allowed border-amber-500/30 bg-amber-500/10 text-amber-300/60"
-                    : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
-                    }`}
-                  title={
-                    snapshot.participants.length <= 1
-                      ? "Skip the current set immediately using AI strategy"
-                      : "Start a room-wide majority vote to skip the current set"
-                  }
+                  disabled={Boolean(snapshot.backgroundProcessingStatus) || poll?.status === "ACTIVE"}
+                  className={`inline-flex items-center gap-1 border px-2.5 py-1 text-xs font-semibold transition-colors ${
+                    Boolean(snapshot.backgroundProcessingStatus) || poll?.status === "ACTIVE"
+                      ? "cursor-not-allowed border-amber-500/30 bg-amber-500/10 text-amber-300/60"
+                      : "border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25"
+                  }`}
+                  title="Skip the current set immediately using AI strategy (Host only)"
                 >
                   <SkipForward className="h-3 w-3" />
-                  {poll?.status === "ACTIVE"
-                    ? "Skip Vote Active"
-                    : snapshot.participants.length <= 1
-                      ? "Skip Set"
-                      : "Skip This Set"}
+                  {snapshot.backgroundProcessingStatus
+                    ? "Skipping Set..."
+                    : "Skip This Set"}
                 </button>
               )}
 

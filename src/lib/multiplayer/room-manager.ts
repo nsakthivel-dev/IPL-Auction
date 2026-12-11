@@ -1393,6 +1393,9 @@ export class MultiplayerRoomManager {
     if (!participant) {
       return { ok: false, error: "Only human room participants can request a set skip." };
     }
+    if (room.hostUserId !== userId) {
+      return { ok: false, error: "Only the room host can skip the current set." };
+    }
 
     const st = room.auctionState;
     const ds = this.getRoomDataset(room);
@@ -1401,54 +1404,17 @@ export class MultiplayerRoomManager {
     if (!currentPlayer) {
       return { ok: false, error: "No active auction set to skip." };
     }
+    if ((st.skippedSetNos ?? []).includes(currentPlayer.setNo)) {
+      return { ok: false, error: "This set has already been skipped." };
+    }
 
-    const totalHumans = Math.max(1, room.participants.length);
     const setName = getOfficialSetCategory(currentPlayer.setCode);
 
-    // Solo mode (1 human in room): skip voting entirely and process immediately
-    if (totalHumans <= 1) {
-      this.stopPollTimer(roomId);
-      this.activePolls.delete(roomId);
-      this.executeSkipCurrentSet(room, currentPlayer.setNo, currentPlayer.setCode, setName);
-      return { ok: true, poll: null, skippedImmediately: true };
-    }
-
-    const existing = this.activePolls.get(roomId);
-    if (existing && existing.status === "ACTIVE") {
-      return { ok: false, error: "A skip-set vote is already in progress." };
-    }
-
+    // Host-authorized immediate skip: cancel any active poll and process current set atomically
     this.stopPollTimer(roomId);
-    const now = Date.now();
-    const requiredMajority = Math.floor(totalHumans / 2) + 1;
-    const poll: SkipSetPoll = {
-      pollId: crypto.randomUUID(),
-      setNo: currentPlayer.setNo,
-      setCode: currentPlayer.setCode,
-      setName,
-      requestedByUserId: participant.userId,
-      requestedByName: participant.displayName,
-      status: "ACTIVE",
-      votes: { [participant.userId]: "SKIP" },
-      skipCount: 1,
-      continueCount: 0,
-      remainingVoters: Math.max(0, totalHumans - 1),
-      requiredMajority,
-      totalHumans,
-      remainingMs: durationMs,
-      createdAt: now,
-      expiresAt: now + durationMs,
-      resolvedMessage: null,
-    };
-
-    this.activePolls.set(roomId, poll);
-    this.pushSystemChat(
-      room,
-      `${participant.displayName} requested a vote to skip SET ${poll.setNo} (${poll.setCode} • ${poll.setName}).`
-    );
-    this.startPollTimer(roomId, poll.pollId);
-    this.emitRoomUpdate(room);
-    return { ok: true, poll };
+    this.activePolls.delete(roomId);
+    this.executeSkipCurrentSet(room, currentPlayer.setNo, currentPlayer.setCode, setName);
+    return { ok: true, poll: null, skippedImmediately: true };
   }
 
   castSkipVote(
@@ -1743,6 +1709,7 @@ export class MultiplayerRoomManager {
 
     try {
       this.aiCheckCountdown.set(room.roomId, 0);
+      const ds = this.getRoomDataset(room);
 
       const humanFranchiseIds = new Set(
         room.participants
@@ -1762,7 +1729,7 @@ export class MultiplayerRoomManager {
 
       for (let i = st.currentIndex; i < st.queueIds.length; i++) {
         const pid = st.queueIds[i];
-        const player = this.playerById.get(pid);
+        const player = ds.playerById.get(pid);
         if (!player) continue;
 
         if (player.setNo !== targetSetNo) {
@@ -1781,7 +1748,7 @@ export class MultiplayerRoomManager {
       const remainingAfterSet: AuctionPlayer[] = [];
       if (nextSetIdx !== -1) {
         for (let i = nextSetIdx; i < st.queueIds.length; i++) {
-          const p = this.playerById.get(st.queueIds[i]);
+          const p = ds.playerById.get(st.queueIds[i]);
           if (p) remainingAfterSet.push(p);
         }
       }
@@ -1804,13 +1771,13 @@ export class MultiplayerRoomManager {
 
       const bgResult = runBackgroundAuction({
         operationId,
-        franchises: this.dataset.franchises,
-        retainedPlayers: this.dataset.retainedPlayers,
+        franchises: ds.franchises,
+        retainedPlayers: ds.retainedPlayers,
         initialPurchased: st.purchased,
         playersToProcess: setPlayersToProcess,
         remainingQueueAfterScope: remainingAfterSet,
         excludedTeamIds: humanFranchiseIds,
-        statsMap: this.dataset.playerStatistics,
+        statsMap: ds.playerStatistics,
         round: st.round,
         auctionType: room.auctionType,
         initialLot,
@@ -1850,6 +1817,7 @@ export class MultiplayerRoomManager {
       st.aiOnlySetCode = null;
       st.aiOnlySetName = null;
       st.userSkippedTeams = [];
+      st.skippedSetNos = Array.from(new Set([...(st.skippedSetNos ?? []), targetSetNo]));
 
       this.pushSystemChat(
         room,
@@ -2762,8 +2730,9 @@ export class MultiplayerRoomManager {
 
     // Initial round finished -> if unsold players exist, run accelerated round, else complete!
     if (st.round === "initial" && st.unsoldIds.length > 0) {
+      const ds = this.getRoomDataset(room);
       const unsoldPlayers = st.unsoldIds
-        .map((id) => this.playerById.get(id))
+        .map((id) => ds.playerById.get(id))
         .filter((p): p is AuctionPlayer => Boolean(p));
       const accelQueue = buildSetOrderedQueue(unsoldPlayers);
       st.round = "accelerated";
@@ -2895,12 +2864,14 @@ export class MultiplayerRoomManager {
         ? orderedSetNos[activeSetPos + 1]
         : null;
     const nextMeta = nextSetNo !== null ? setMetaByNo.get(nextSetNo) : undefined;
-    const completedSetNos =
+    const skippedSetLookup = new Set(st?.skippedSetNos ?? []);
+    const completedSetNos = (
       activeSetPos > 0
         ? orderedSetNos.slice(0, activeSetPos)
         : room.status === "COMPLETED"
           ? orderedSetNos
-          : [];
+          : []
+    ).filter((n) => !skippedSetLookup.has(n));
 
     return {
       roomId: room.roomId,
@@ -2953,6 +2924,7 @@ export class MultiplayerRoomManager {
       nextSetCode: nextMeta?.setCode ?? null,
       nextSetName: nextMeta?.setName ?? null,
       completedSetNos,
+      skippedSetNos: st?.skippedSetNos ?? [],
       setProgressionVersion: (st?.currentIndex ?? 0) + purchased.length + (st?.unsoldIds.length ?? 0),
       userSkippedTeams: st?.userSkippedTeams ?? [],
       skipPoll: this.activePolls.get(room.roomId) ?? null,

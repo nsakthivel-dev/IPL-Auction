@@ -110,7 +110,7 @@ function loadStoredRoom(roomId: string): StoredRoomRecord | null {
   return all.find((r) => r.roomId === roomId) ?? null;
 }
 
-export function getParticipantIntegrationState(
+export async function getParticipantIntegrationState(
   roomId: string,
   userId: string,
   sessionToken: string
@@ -127,7 +127,41 @@ export function getParticipantIntegrationState(
   }
 
   const db = getRoomDatabase();
-  const integration = db.getGameIntegration(roomId);
+  let integration = db.getGameIntegration(roomId);
+  if (!integration || integration.importStatus !== "COMPLETED") {
+    // Check if the host already completed league creation on IPL Simulator via pending-handoff
+    const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
+    const remote = await queryRemoteHandoffStatus(apiUrl, apiKey, roomId);
+    if (remote && remote.leagueId) {
+      db.saveGameIntegration({
+        id: remote.integrationId || `agi_${crypto.randomUUID()}`,
+        auctionRoomId: room.roomId,
+        roomCode: remote.roomCode || room.roomCode,
+        cricketLeagueId: remote.leagueId,
+        cricketRoomCode: remote.roomCode || room.roomCode,
+        hostUserId: room.hostUserId,
+        importStatus: "COMPLETED",
+        dataVersion: "1.0",
+      });
+      const now = Date.now();
+      const inviteRecords = (remote.participantInvites || []).map((inv: any) => ({
+        id: `inv_${crypto.randomUUID()}`,
+        auctionRoomId: room.roomId,
+        auctionUserId: inv.auctionUserId,
+        displayName: inv.displayName,
+        franchiseId: inv.franchiseCode,
+        inviteToken: inv.inviteToken,
+        joinUrl: `${publicUrl}/auction-join/${inv.inviteToken}`,
+        notifiedAt: now,
+      }));
+      if (inviteRecords.length > 0) {
+        db.saveGameInvites(inviteRecords);
+      }
+      emitCricketGameInvitesForRoom(room.roomId);
+      integration = db.getGameIntegration(roomId);
+    }
+  }
+
   if (!integration || integration.importStatus !== "COMPLETED") {
     return { ok: true as const, launched: false as const, integration: null, invite: null };
   }
@@ -291,6 +325,14 @@ export async function launchCricketGameForRoom(params: {
   });
 
   const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
+  if (process.env.NODE_ENV === "production" && apiUrl.includes("localhost")) {
+    return {
+      ok: false as const,
+      status: 500,
+      error:
+        "IPL Simulator production URL is not configured. Set CRICKET_GAME_API_URL and CRICKET_GAME_PUBLIC_URL on the Auction server.",
+    };
+  }
 
   // Check destination status first in case a previous timed-out request already succeeded
   let responseData: any = await queryRemoteHandoffStatus(apiUrl, apiKey, room.roomId);
@@ -554,6 +596,14 @@ export async function launchSoloCricketGameFromSnapshot(params: {
 
   const shortRef = snapshotId.replace(/[^a-zA-Z0-9]/g, "").slice(-6).toUpperCase() || "SOLO";
   const { apiUrl, publicUrl, apiKey } = getCricketGameConfig();
+  if (process.env.NODE_ENV === "production" && apiUrl.includes("localhost")) {
+    return {
+      ok: false as const,
+      status: 500,
+      error:
+        "IPL Simulator production URL is not configured. Set CRICKET_GAME_API_URL and CRICKET_GAME_PUBLIC_URL on the Auction server.",
+    };
+  }
 
   // Check destination status first in case a previous timed-out request already succeeded
   let responseData: any = await queryRemoteHandoffStatus(apiUrl, apiKey, snapshotId);
