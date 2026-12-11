@@ -83,16 +83,13 @@ async function main() {
   });
 
   console.log("\n=== 4. Testing Full 10-Franchise AI Mega Auction Simulation ===");
-  // Simulate all 20 legends + first 250 normal players (270 total) across 10 AI franchises
-  const legends = megaDs.finalAuctionList.filter((p) => p.isLegend);
-  const normals = megaDs.finalAuctionList.filter((p) => !p.isLegend).slice(0, 260);
-  const simPool = [...legends, ...normals];
+  // Simulate full Mega Auction pool (all 917 players across all sets) across 10 AI franchises
   const simResult = runBackgroundAuction({
     operationId: "verify-mega-sim",
     franchises: megaDs.franchises,
     retainedPlayers: [],
     initialPurchased: [],
-    playersToProcess: simPool,
+    playersToProcess: megaDs.finalAuctionList,
     remainingQueueAfterScope: [],
     excludedTeamIds: new Set(),
     round: "initial",

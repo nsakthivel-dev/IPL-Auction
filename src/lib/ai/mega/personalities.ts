@@ -30,7 +30,15 @@ export interface MegaPersonalityRatings {
   budgetDiscipline: number; // 1-10
   versatilityPreference: number; // 1-10
   consistencyPreference: number; // 1-10
+  domesticPreference: number; // 1-10
+  waitingTendency: number; // 1-10 (higher = more patient, waits for later sets/value)
 }
+
+export type BackupSelectionPreference =
+  | "CONSERVATIVE_DEPTH"
+  | "ELITE_STAR_HUNT"
+  | "VALUE_REPLACEMENT"
+  | "VERSATILE_SWAP";
 
 export interface MegaFranchisePersonality {
   teamCode: CanonicalMegaTeamCode;
@@ -38,6 +46,7 @@ export interface MegaFranchisePersonality {
   personalityCode: MegaPersonalityCode;
   title: string;
   ratings: MegaPersonalityRatings;
+  backupPreference: BackupSelectionPreference;
   philosophy: string[];
   roleEmphasis: {
     opener: number;
@@ -92,7 +101,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 9,
       versatilityPreference: 8,
       consistencyPreference: 9,
+      domesticPreference: 7,
+      waitingTendency: 9,
     },
+    backupPreference: "CONSERVATIVE_DEPTH",
     philosophy: [
       "Experienced and dependable players",
       "Consistent performers under pressure",
@@ -123,7 +135,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 5,
       versatilityPreference: 7,
       consistencyPreference: 7,
+      domesticPreference: 7,
+      waitingTendency: 4,
     },
+    backupPreference: "ELITE_STAR_HUNT",
     philosophy: [
       "Premium match-winners",
       "Elite fast bowlers and death-over specialists",
@@ -154,7 +169,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 5,
       versatilityPreference: 6,
       consistencyPreference: 6,
+      domesticPreference: 6,
+      waitingTendency: 4,
     },
+    backupPreference: "ELITE_STAR_HUNT",
     philosophy: [
       "Explosive top-order batters and power hitters",
       "Middle-order finishers",
@@ -185,7 +203,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 7,
       versatilityPreference: 10,
       consistencyPreference: 7,
+      domesticPreference: 6,
+      waitingTendency: 6,
     },
+    backupPreference: "VERSATILE_SWAP",
     philosophy: [
       "Multi-skilled all-rounders and versatile players",
       "Spin specialists and tactical bowling variations",
@@ -216,7 +237,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 4,
       versatilityPreference: 6,
       consistencyPreference: 6,
+      domesticPreference: 5,
+      waitingTendency: 3,
     },
+    backupPreference: "ELITE_STAR_HUNT",
     philosophy: [
       "Powerplay attackers and explosive T20 batters",
       "Express fast bowlers",
@@ -247,7 +271,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 7,
       versatilityPreference: 8,
       consistencyPreference: 7,
+      domesticPreference: 9,
+      waitingTendency: 7,
     },
+    backupPreference: "VALUE_REPLACEMENT",
     philosophy: [
       "Young emerging players and high-potential talent",
       "Developing fast bowlers and promising spinners",
@@ -278,7 +305,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 8,
       versatilityPreference: 8,
       consistencyPreference: 8,
+      domesticPreference: 9,
+      waitingTendency: 7,
     },
+    backupPreference: "CONSERVATIVE_DEPTH",
     philosophy: [
       "Balanced squad composition across all departments",
       "Reliable top-order and adaptable middle-order",
@@ -309,7 +339,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 4,
       versatilityPreference: 6,
       consistencyPreference: 5,
+      domesticPreference: 6,
+      waitingTendency: 3,
     },
+    backupPreference: "ELITE_STAR_HUNT",
     philosophy: [
       "High-upside match-impact specialists",
       "Powerful batters and aggressive all-rounders",
@@ -340,7 +373,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 10,
       versatilityPreference: 8,
       consistencyPreference: 10,
+      domesticPreference: 7,
+      waitingTendency: 8,
     },
+    backupPreference: "VALUE_REPLACEMENT",
     philosophy: [
       "Consistent performers and value-for-money picks",
       "Economical and accurate bowlers",
@@ -371,7 +407,10 @@ export const MEGA_FRANCHISE_PERSONALITIES: Record<
       budgetDiscipline: 8,
       versatilityPreference: 10,
       consistencyPreference: 8,
+      domesticPreference: 6,
+      waitingTendency: 6,
     },
+    backupPreference: "VERSATILE_SWAP",
     philosophy: [
       "Multi-dimensional players covering multiple roles",
       "Flexible batting combinations and multiple bowling options",

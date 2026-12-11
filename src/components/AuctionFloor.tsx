@@ -293,6 +293,9 @@ export function AuctionFloor({
           amountCr: winPrice,
           message: `Player sold to ${winTeam} for ${formatCr(winPrice)}.`,
         });
+        if (auctionType === "mega") {
+          megaAuctionAIController.onPlayerSold(finalLot.player, winTeam, winPrice, runtimeMap);
+        }
         onPlayerSold(finalLot.player, winTeam, winPrice);
       } else {
         resolvedLotIdRef.current = finalLot.player.id;
@@ -303,6 +306,9 @@ export function AuctionFloor({
           type: "UNSOLD",
           message: `${finalLot.player.name} goes UNSOLD.`,
         });
+        if (auctionType === "mega") {
+          megaAuctionAIController.onPlayerUnsold(finalLot.player, runtimeMap);
+        }
         onPlayerUnsold(finalLot.player);
       }
     },

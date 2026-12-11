@@ -1673,10 +1673,16 @@ export class MultiplayerRoomManager {
           room,
           `SOLD: ${player.name} → ${leader} for ${formatCr(currentBid)}`
         );
+        if (megaCtrl) {
+          megaCtrl.onPlayerSold(player, leader, currentBid, commit.runtimeMap);
+        }
         return { outcome: "SOLD", leader, amountCr: currentBid, lotBids };
       }
     }
 
+    if (megaCtrl) {
+      megaCtrl.onPlayerUnsold(player, runtimeMap);
+    }
     if (!st.unsoldIds.includes(player.id)) {
       st.unsoldIds = [...st.unsoldIds, player.id];
     }
@@ -2631,6 +2637,14 @@ export class MultiplayerRoomManager {
         room,
         `SOLD: ${player.name} → ${winTeam} for ${formatCr(winPrice)}`
       );
+      if (room.auctionType === "mega") {
+        this.getMegaController(room.roomId).onPlayerSold(
+          player,
+          winTeam,
+          winPrice,
+          commit.runtimeMap
+        );
+      }
     } else {
       if (ds.auctionType === "mega" && player.isLegend) {
         // Re-queue unsold legend right before Set 03 (normal sets)
@@ -2658,6 +2672,14 @@ export class MultiplayerRoomManager {
         },
         ...st.feed.slice(0, 79),
       ];
+      if (room.auctionType === "mega") {
+        const rtMap = buildFranchiseRuntimeMap(
+          ds.franchises,
+          ds.retainedPlayers,
+          st.purchased
+        );
+        this.getMegaController(room.roomId).onPlayerUnsold(player, rtMap);
+      }
     }
 
     this.persist(room);

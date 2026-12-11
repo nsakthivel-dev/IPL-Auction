@@ -1,5 +1,5 @@
 import type { FranchiseRuntimeState } from "@/lib/types";
-import { normalizeMegaTeamCode } from "./personalities";
+import { MegaAuctionPersonalityEngine, normalizeMegaTeamCode } from "./personalities";
 import type {
   CachedMegaPlayerProfile,
   MegaAuctionPlayerEvaluator,
@@ -10,10 +10,20 @@ import {
   type MegaSquadPlanSnapshot,
 } from "./squad-planner";
 
+export interface MegaTargetCandidate {
+  playerId: string;
+  role: MegaRequirementRole;
+  suitabilityScore: number;
+  valuationCr: number;
+  auctionSetNo: number;
+  reason: string;
+}
+
 export interface MegaTargetPlanEntry {
   requirement: MegaRequirementRole;
   primaryPlayerId: string | null;
   backupPlayerIds: string[]; // up to 3 backups
+  emergencyPlayerId: string | null;
   activePlayerId: string | null;
   switchCount: number;
   lastSwitchReason?: string;
@@ -33,6 +43,7 @@ const ALL_REQUIREMENTS: MegaRequirementRole[] = [
   "WICKETKEEPER",
   "BATTING_ALLROUNDER",
   "BOWLING_ALLROUNDER",
+  "GENUINE_ALLROUNDER",
   "FAST_BOWLER",
   "DEATH_BOWLER",
   "SPIN_BOWLER",
@@ -56,6 +67,7 @@ export class MegaAuctionTargetManager {
     unavailableIds: Set<string>
   ): MegaFranchiseTargetBook {
     const code = normalizeMegaTeamCode(teamId);
+    const personality = MegaAuctionPersonalityEngine.getPersonality(code);
     const rankedPoolIdsByRole = {} as Record<MegaRequirementRole, string[]>;
     const entries = {} as Record<MegaRequirementRole, MegaTargetPlanEntry>;
 
@@ -65,9 +77,20 @@ export class MegaAuctionTargetManager {
         .map((p) => {
           const suit = evaluator.evaluateForFranchise(code, p.player);
           const roleScore = suit.roleScores[req] ?? suit.suitabilityScore;
+          // Differentiate backup ranking by personality backupPreference
+          let prefAdj = 0;
+          if (personality.backupPreference === "VALUE_REPLACEMENT") {
+            prefAdj = p.marketValuation.midCr <= 6.0 ? 4 : -2;
+          } else if (personality.backupPreference === "VERSATILE_SWAP") {
+            prefAdj = p.versatilityIndex >= 72 ? 5 : 0;
+          } else if (personality.backupPreference === "CONSERVATIVE_DEPTH") {
+            prefAdj = p.consistencyIndex >= 74 ? 4 : 0;
+          } else if (personality.backupPreference === "ELITE_STAR_HUNT") {
+            prefAdj = p.starIndex >= 75 ? 5 : 0;
+          }
           return {
             playerId: p.playerId,
-            score: suit.suitabilityScore * 0.55 + roleScore * 0.45,
+            score: suit.suitabilityScore * 0.55 + roleScore * 0.45 + prefAdj,
           };
         })
         .sort((a, b) => b.score - a.score);
@@ -77,10 +100,13 @@ export class MegaAuctionTargetManager {
 
       const primary = rankedIds[0] ?? null;
       const backups = rankedIds.slice(1, 4);
+      const emergency = rankedIds[4] ?? rankedIds[rankedIds.length - 1] ?? null;
+
       entries[req] = {
         requirement: req,
         primaryPlayerId: primary,
         backupPlayerIds: backups,
+        emergencyPlayerId: emergency !== primary ? emergency : null,
         activePlayerId: primary,
         switchCount: 0,
       };
@@ -95,9 +121,6 @@ export class MegaAuctionTargetManager {
     return book;
   }
 
-  /**
-   * Checks if a player is currently the active target or one of the 3 backups for any needed role.
-   */
   getTargetTierForPlayer(
     teamId: string,
     playerId: string,
@@ -141,8 +164,8 @@ export class MegaAuctionTargetManager {
 
 export class MegaAuctionBackupManager {
   /**
-   * Validates and switches active target -> backup 1 -> backup 2 -> backup 3 -> pool fallback
-   * whenever a player becomes unavailable (sold/unsold) or exceeds max valuation.
+   * Switches active target -> backup 1 -> backup 2 -> backup 3 -> pool fallback
+   * whenever a target becomes unavailable (sold/unsold) or ineligible.
    */
   static switchUnavailableTargets(
     book: MegaFranchiseTargetBook,
@@ -165,9 +188,9 @@ export class MegaAuctionBackupManager {
 
       if (activeOk) continue;
 
-      // Try backup 1, 2, 3 first, then ranked pool fallback
       const candidateOrder = [
         ...entry.backupPlayerIds,
+        ...(entry.emergencyPlayerId ? [entry.emergencyPlayerId] : []),
         ...book.rankedPoolIdsByRole[req],
       ];
 
@@ -185,7 +208,6 @@ export class MegaAuctionBackupManager {
         entry.lastSwitchReason = reason;
         switches += 1;
 
-        // Refill up to 3 valid backups after the newly promoted active target
         const newBackups: string[] = [];
         for (const pid of book.rankedPoolIdsByRole[req]) {
           if (pid === nextActive || unavailableIds.has(pid)) continue;
@@ -197,6 +219,47 @@ export class MegaAuctionBackupManager {
       }
     }
 
+    return switches;
+  }
+
+  /**
+   * Immediately switches away from a primary target when live bidding exceeds max valuation.
+   */
+  static switchOverpricedTarget(
+    book: MegaFranchiseTargetBook,
+    overpricedPlayerId: string,
+    unavailableIds: Set<string>,
+    evaluator: MegaAuctionPlayerEvaluator,
+    state: FranchiseRuntimeState,
+    snapshot: MegaSquadPlanSnapshot,
+    reason: string
+  ): number {
+    let switches = 0;
+    for (const req of ALL_REQUIREMENTS) {
+      const entry = book.entries[req];
+      if (!entry || entry.activePlayerId !== overpricedPlayerId) continue;
+
+      const candidateOrder = [
+        ...entry.backupPlayerIds,
+        ...(entry.emergencyPlayerId ? [entry.emergencyPlayerId] : []),
+        ...book.rankedPoolIdsByRole[req],
+      ];
+
+      let nextActive: string | null = null;
+      for (const pid of candidateOrder) {
+        if (pid === overpricedPlayerId || unavailableIds.has(pid)) continue;
+        if (!this.isCandidateValidForState(pid, evaluator, state, snapshot)) continue;
+        nextActive = pid;
+        break;
+      }
+
+      if (nextActive !== entry.activePlayerId) {
+        entry.activePlayerId = nextActive;
+        entry.switchCount += 1;
+        entry.lastSwitchReason = reason;
+        switches += 1;
+      }
+    }
     return switches;
   }
 

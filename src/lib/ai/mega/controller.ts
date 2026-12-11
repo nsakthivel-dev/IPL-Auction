@@ -16,13 +16,22 @@ import {
   type MegaBidCeiling,
 } from "./budget-manager";
 import {
+  MegaDecisionLogger,
+  type MegaStrategicDecisionType,
+} from "./decision-logger";
+import {
   MegaAuctionPersonalityEngine,
   normalizeMegaTeamCode,
 } from "./personalities";
 import {
   MegaAuctionPlayerEvaluator,
   type CachedMegaPlayerProfile,
+  type MegaPrimaryCategory,
 } from "./player-evaluator";
+import {
+  MegaAuctionPoolIntelligence,
+  type PlayerFutureOpportunity,
+} from "./pool-intelligence";
 import {
   MAX_MEGA_SQUAD_SIZE,
   MIN_MEGA_SQUAD_SIZE,
@@ -85,14 +94,11 @@ export class MegaAuctionAdaptiveEngine {
     this.unsoldCount += 1;
   }
 
-  /**
-   * Mild market-adaptive multiplier (0.90 - 1.14) based on observed clearing prices vs base.
-   */
   getMarketInflationFactor(): number {
     if (this.soldCount < 5) return 1.0;
     const avgRatio = this.cumulativePriceToBaseRatio / this.soldCount;
-    if (avgRatio > 3.2) return 1.1;
-    if (avgRatio < 1.6) return 0.92;
+    if (avgRatio > 3.2) return 1.08;
+    if (avgRatio < 1.6) return 0.94;
     return 1.0;
   }
 
@@ -165,7 +171,10 @@ export class MegaAuctionBiddingStrategist {
     profile: CachedMegaPlayerProfile;
     suitabilityScore: number;
     estimatedFairValueCr: number;
+    needScore: number;
     ceiling: MegaBidCeiling;
+    opportunity: PlayerFutureOpportunity;
+    remainingAfterSet: Record<MegaPrimaryCategory | "LEGEND", number>;
     targetTier: "PRIMARY" | "BACKUP_1" | "BACKUP_2" | "BACKUP_3" | "POOL";
     nextBidCr: number;
     currentBidCr: number | null;
@@ -175,9 +184,11 @@ export class MegaAuctionBiddingStrategist {
     allOwnedPlayerIds: Set<string>;
   }): {
     action: AiDecisionAction;
+    strategicDecision: MegaStrategicDecisionType;
     priority: number;
     delayMs: number;
     reason: string;
+    reasons: string[];
     internalDecision: "WAIT" | "ENTER" | "RAISE" | "WITHDRAW" | "OPPORTUNISTIC_BID";
   } {
     const {
@@ -186,7 +197,10 @@ export class MegaAuctionBiddingStrategist {
       snapshot,
       profile,
       suitabilityScore,
+      needScore,
       ceiling,
+      opportunity,
+      remainingAfterSet,
       targetTier,
       nextBidCr,
       currentBidCr,
@@ -199,9 +213,11 @@ export class MegaAuctionBiddingStrategist {
     if (alreadyWithdrawn) {
       return {
         action: "WITHDRAW",
+        strategicDecision: "PASS",
         priority: 0,
         delayMs: 0,
         reason: "Already withdrawn from lot",
+        reasons: ["Already withdrawn from lot"],
         internalDecision: "WITHDRAW",
       };
     }
@@ -209,14 +225,16 @@ export class MegaAuctionBiddingStrategist {
     if (leaderTeamId === teamId) {
       return {
         action: "WAIT",
+        strategicDecision: "WAIT",
         priority: 0,
         delayMs: 0,
         reason: "Currently holding highest bid",
+        reasons: ["Currently holding highest bid"],
         internalDecision: "WAIT",
       };
     }
 
-    // Hard squad / rules / purse validation (Mega Auction strict constraints)
+    // 1. Authoritative legal validation (purse, squad 25, overseas 8, 2-legend rule, ownership)
     const validation = validatePurchase(
       state,
       profile.player,
@@ -224,22 +242,72 @@ export class MegaAuctionBiddingStrategist {
       allOwnedPlayerIds,
       "mega"
     );
-    if (!validation.allowed || !canFranchiseBid(state, profile.player, nextBidCr, allOwnedPlayerIds)) {
+    if (!validation.allowed || !canFranchiseBid(state, profile.player, nextBidCr, allOwnedPlayerIds, "mega")) {
+      const r = validation.reason ?? "Squad or purse constraint";
       return {
         action: "WITHDRAW",
+        strategicDecision: "PASS",
         priority: 0,
         delayMs: 0,
-        reason: validation.reason ?? "Squad or purse constraint",
+        reason: r,
+        reasons: [r],
+        internalDecision: "WITHDRAW",
+      };
+    }
+
+    // 2. Core squad completion feasibility guard (prevents 25-batter / missing-bowler bug)
+    // Only relax in emergency minimum-19 fill when pool is nearly exhausted or purse is critical
+    const totalRemainingPool = Object.values(remainingAfterSet).reduce((a, b) => a + b, 0);
+    const isEmergencyMinFill =
+      snapshot.slotsToMin > 0 &&
+      !profile.isLegend &&
+      (snapshot.criticalSlotsReserved === 0 ||
+        totalRemainingPool <= 120 ||
+        (ceiling.budgetPressure === "CRITICAL" && totalRemainingPool <= 350)) &&
+      nextBidCr <= Math.min(ceiling.maxAffordableBidCr, Math.max(profile.player.reservePriceCr + 1.0, 2.5));
+
+    const feasibility = MegaAuctionSquadPlanner.canAcceptCategoryWithoutStarvingCore(
+      snapshot,
+      profile,
+      remainingAfterSet
+    );
+    if (!feasibility.allowed && !isEmergencyMinFill) {
+      const r = feasibility.reason ?? "Must reserve slots for critical unfilled roles";
+      return {
+        action: "WITHDRAW",
+        strategicDecision: "PASS",
+        priority: 0,
+        delayMs: 0,
+        reason: r,
+        reasons: [r],
+        internalDecision: "WITHDRAW",
+      };
+    }
+
+    const needsMinimumFill = isEmergencyMinFill;
+
+    if (needScore <= 0 && !needsMinimumFill) {
+      const r = `Role requirement (${profile.primaryCategory}) already satisfied`;
+      return {
+        action: "WITHDRAW",
+        strategicDecision: "PASS",
+        priority: 0,
+        delayMs: 0,
+        reason: r,
+        reasons: [r],
         internalDecision: "WITHDRAW",
       };
     }
 
     if (nextBidCr > ceiling.maxAffordableBidCr) {
+      const r = `Exceeds mandatory reserve ceiling (max ₹${ceiling.maxAffordableBidCr} Cr)`;
       return {
         action: "WITHDRAW",
+        strategicDecision: "PASS",
         priority: 0,
         delayMs: 0,
-        reason: `Exceeds mandatory reserve ceiling (max ₹${ceiling.maxAffordableBidCr} Cr)`,
+        reason: r,
+        reasons: [r],
         internalDecision: "WITHDRAW",
       };
     }
@@ -247,92 +315,119 @@ export class MegaAuctionBiddingStrategist {
     const personality = MegaAuctionPersonalityEngine.getPersonality(teamId);
     const tierBoost =
       targetTier === "PRIMARY"
-        ? 18
+        ? 20
         : targetTier === "BACKUP_1"
-          ? 12
+          ? 13
           : targetTier === "BACKUP_2"
             ? 8
             : targetTier === "BACKUP_3"
-              ? 5
+              ? 4
               : 0;
-
-    // Emergency completion: if team needs players to hit MIN_MEGA_SQUAD_SIZE (19) and price is near base
-    const needsMinimumFill =
-      snapshot.slotsToMin > 0 &&
-      !profile.isLegend &&
-      nextBidCr <= Math.max(profile.player.reservePriceCr + 0.5, 1.5) &&
-      state.totalPlayers < MAX_MEGA_SQUAD_SIZE;
 
     const legendUrgency = profile.isLegend && snapshot.legendsRemaining > 0;
 
-    // Effective willingness cap (bounded by market valuation & reserve constraints)
+    // Effective cap bounded by strategic ceiling
     let effectiveCapCr = ceiling.maxStrategicBidCr;
-    if (targetTier === "PRIMARY") {
-      effectiveCapCr = roundCr(
-        Math.min(
-          ceiling.maxAffordableBidCr,
-          profile.marketValuation.maxCr * 1.08,
-          effectiveCapCr * 1.08
-        )
-      );
-    } else if (legendUrgency && currentBidCr === null) {
+    if (legendUrgency && currentBidCr === null) {
       effectiveCapCr = Math.max(effectiveCapCr, profile.player.reservePriceCr);
     } else if (needsMinimumFill) {
       effectiveCapCr = Math.max(
         effectiveCapCr,
-        Math.min(ceiling.maxAffordableBidCr, profile.player.reservePriceCr + 0.5)
+        Math.min(ceiling.maxAffordableBidCr, profile.player.reservePriceCr + 0.4)
       );
     }
 
-    // Overvaluation caution: disciplined franchises withdraw early above market mid unless PRIMARY
-    if (
-      nextBidCr > profile.marketValuation.midCr * 1.1 &&
-      targetTier !== "PRIMARY" &&
-      personality.ratings.budgetDiscipline >= 8 &&
-      !needsMinimumFill
-    ) {
-      return {
-        action: "WITHDRAW",
-        priority: 0,
-        delayMs: 0,
-        reason: `Disciplined withdrawal above market mid (₹${profile.marketValuation.midCr} Cr)`,
-        internalDecision: "WITHDRAW",
-      };
-    }
-
+    // 3. Overpriced -> SWITCH_TARGET if PRIMARY, else PASS
     if (nextBidCr > effectiveCapCr) {
+      const isPrimary = targetTier === "PRIMARY";
+      const r = isPrimary
+        ? `Primary target price ₹${nextBidCr} Cr exceeds cap ₹${effectiveCapCr} Cr; switching to backup`
+        : `Price ₹${nextBidCr} Cr exceeds strategic cap ₹${effectiveCapCr} Cr`;
       return {
         action: "WITHDRAW",
+        strategicDecision: isPrimary ? "SWITCH_TARGET" : "PASS",
         priority: 0,
         delayMs: 0,
-        reason: `Price ₹${nextBidCr} Cr exceeds strategic cap ₹${effectiveCapCr} Cr`,
+        reason: r,
+        reasons: [r],
         internalDecision: "WITHDRAW",
       };
     }
 
-    // Disciplined teams (CSK/GT/DC/LSG) wait briefly on opening call unless primary/urgent
-    const shouldPatienceWait =
+    // 4. Future-set awareness & selective passing (prevents automatic early-player purchases)
+    if (
+      !legendUrgency &&
+      !needsMinimumFill &&
+      targetTier === "POOL" &&
+      needScore < 65
+    ) {
+      // If better/similar options exist in later sets and role isn't urgent, PASS or WAIT
+      if (opportunity.waitingIsSafe && suitabilityScore < 70) {
+        const r = `${opportunity.similarOrBetterAhead} comparable/better ${profile.primaryCategory} options remain in upcoming sets`;
+        return {
+          action: "WITHDRAW",
+          strategicDecision: "PASS",
+          priority: 0,
+          delayMs: 0,
+          reason: r,
+          reasons: [r],
+          internalDecision: "WITHDRAW",
+        };
+      }
+      // Disciplined teams pass on low-suitability non-targets
+      if (suitabilityScore < 54 && personality.ratings.budgetDiscipline >= 6) {
+        const r = `Low suitability (${suitabilityScore}) for non-target ${profile.primaryCategory}`;
+        return {
+          action: "WITHDRAW",
+          strategicDecision: "PASS",
+          priority: 0,
+          delayMs: 0,
+          reason: r,
+          reasons: [r],
+          internalDecision: "WITHDRAW",
+        };
+      }
+    }
+
+    // 5. Patient WAIT on opening call when waiting is safe and team is patient
+    if (
       currentBidCr === null &&
       !isLateCall &&
       !legendUrgency &&
       targetTier === "POOL" &&
-      personality.ratings.budgetDiscipline >= 8 &&
-      suitabilityScore < 72;
-
-    if (shouldPatienceWait) {
+      opportunity.waitingIsSafe &&
+      personality.ratings.waitingTendency >= 7 &&
+      suitabilityScore < 76
+    ) {
       return {
         action: "WAIT",
+        strategicDecision: "WAIT",
         priority: 0,
         delayMs: 320,
-        reason: "Patient evaluation before opening bid",
+        reason: "Waiting to evaluate market; alternatives available in later sets",
+        reasons: ["Waiting to evaluate market; alternatives available in later sets"],
         internalDecision: "WAIT",
       };
     }
 
+    // 6. Decide BID_AGGRESSIVELY vs BID_SELECTIVELY
+    const isAggressiveBid =
+      (needScore >= 70 && suitabilityScore >= 68 && (opportunity.scarcityScore >= 55 || targetTier === "PRIMARY")) ||
+      (legendUrgency && targetTier === "PRIMARY");
+
+    const strategicDecision: MegaStrategicDecisionType = isAggressiveBid
+      ? "BID_AGGRESSIVELY"
+      : "BID_SELECTIVELY";
+
     const headroomRatio =
       effectiveCapCr > 0 ? Math.max(0, (effectiveCapCr - nextBidCr) / effectiveCapCr) : 0;
     const priority = Math.round(
-      suitabilityScore * 0.65 + tierBoost + headroomRatio * 22 + (legendUrgency ? 15 : 0)
+      suitabilityScore * 0.55 +
+        needScore * 0.2 +
+        tierBoost +
+        headroomRatio * 20 +
+        (opportunity.isRareOpportunity ? 10 : 0) +
+        (legendUrgency ? 15 : 0)
     );
 
     const baseDelay =
@@ -343,14 +438,19 @@ export class MegaAuctionBiddingStrategist {
           : 480;
     const delayMs = isLateCall ? Math.min(240, baseDelay) : baseDelay;
 
+    const reasons = [
+      `${personality.personalityCode} ${strategicDecision}`,
+      `Need=${needScore}, Suit=${suitabilityScore}, Tier=${targetTier}, Scarcity=${opportunity.scarcityScore}`,
+      `Cap ₹${effectiveCapCr} Cr (Reserve ₹${ceiling.roleReserveCr} Cr)`,
+    ];
+
     return {
       action: "BID",
+      strategicDecision,
       priority,
       delayMs,
-      reason:
-        targetTier !== "POOL"
-          ? `${personality.personalityCode} ${targetTier} target (cap ₹${effectiveCapCr} Cr)`
-          : `${personality.personalityCode} value fit (cap ₹${effectiveCapCr} Cr)`,
+      reason: reasons[0] + ` (cap ₹${effectiveCapCr} Cr)`,
+      reasons,
       internalDecision:
         currentBidCr === null
           ? "ENTER"
@@ -363,14 +463,21 @@ export class MegaAuctionBiddingStrategist {
 
 export class MegaAuctionAIController {
   readonly evaluator = new MegaAuctionPlayerEvaluator();
+  readonly poolIntelligence = new MegaAuctionPoolIntelligence();
   readonly targetManager = new MegaAuctionTargetManager();
   readonly adaptiveEngine = new MegaAuctionAdaptiveEngine();
   readonly performanceManager = new MegaAuctionPerformanceManager();
+  readonly decisionLogger = new MegaDecisionLogger(2000, true);
 
   private prepared = false;
   private prepPromise: Promise<void> | null = null;
   private unavailablePlayerIds = new Set<string>();
   private snapshotCache = new Map<string, MegaSquadPlanSnapshot>();
+  private sessionId = "mega-session";
+
+  setSessionId(sessionId: string): void {
+    this.sessionId = sessionId;
+  }
 
   reset(): void {
     this.prepared = false;
@@ -381,16 +488,13 @@ export class MegaAuctionAIController {
     this.targetManager.clear();
     this.adaptiveEngine.reset();
     this.performanceManager.reset();
+    this.decisionLogger.clear();
   }
 
   isPrepared(): boolean {
     return this.prepared;
   }
 
-  /**
-   * Asynchronous background preparation for all AI franchises before live bidding starts.
-   * Safe to call multiple times; deduplicates concurrent preparation calls.
-   */
   async prepareAsync(
     franchises: Franchise[],
     allPlayers: AuctionPlayer[],
@@ -407,11 +511,9 @@ export class MegaAuctionAIController {
 
     this.prepPromise = (async () => {
       const start = performance.now();
-
-      // 1. Analyze and cache every player profile once
       const profiles = allPlayers.map((p) => this.evaluator.analyzePlayer(p, statsMap?.[p.id]));
+      this.poolIntelligence.initialize(profiles, this.unavailablePlayerIds);
 
-      // 2. Parallel async evaluation & target book generation per AI franchise
       const activeFranchises = franchises.filter((f) => !excludedTeamIds?.has(f.id));
       await Promise.all(
         activeFranchises.map(async (franchise) => {
@@ -441,9 +543,6 @@ export class MegaAuctionAIController {
     return this.performanceManager.getMetrics(this.prepared);
   }
 
-  /**
-   * Fast synchronous fallback if live bidding begins before prepareAsync was awaited.
-   */
   ensurePreparedSync(
     runtimeMap: Record<string, FranchiseRuntimeState>,
     remainingPool: AuctionPlayer[],
@@ -467,6 +566,8 @@ export class MegaAuctionAIController {
     }
 
     const profiles = allPlayers.map((p) => this.evaluator.analyzePlayer(p, statsMap?.[p.id]));
+    this.poolIntelligence.initialize(profiles, this.unavailablePlayerIds);
+
     const teamIds = Object.keys(runtimeMap);
     for (const tid of teamIds) {
       const code = normalizeMegaTeamCode(tid);
@@ -488,10 +589,6 @@ export class MegaAuctionAIController {
     );
   }
 
-  /**
-   * Incremental update when a player is sold: marks unavailable, refreshes buyer snapshot,
-   * records market data, and switches primary -> backup 1/2/3 for any affected AI franchise.
-   */
   onPlayerSold(
     player: AuctionPlayer,
     buyerTeamId: string,
@@ -499,6 +596,7 @@ export class MegaAuctionAIController {
     runtimeMap: Record<string, FranchiseRuntimeState>
   ): void {
     this.unavailablePlayerIds.add(player.id);
+    this.poolIntelligence.markUnavailable(player.id);
     this.adaptiveEngine.recordSale(priceCr, player.reservePriceCr);
 
     for (const [tid, state] of Object.entries(runtimeMap)) {
@@ -519,14 +617,12 @@ export class MegaAuctionAIController {
     }
   }
 
-  /**
-   * Incremental update when a player goes unsold.
-   */
   onPlayerUnsold(
     player: AuctionPlayer,
     runtimeMap: Record<string, FranchiseRuntimeState>
   ): void {
     this.unavailablePlayerIds.add(player.id);
+    this.poolIntelligence.markUnavailable(player.id);
     this.adaptiveEngine.recordUnsold();
 
     for (const [tid, state] of Object.entries(runtimeMap)) {
@@ -549,9 +645,22 @@ export class MegaAuctionAIController {
   }
 
   /**
-   * Zero-wait live bidding step using precomputed profiles, suitability scores,
-   * target books, and cached squad snapshots. Returns an AuctionStepResult-compatible object.
+   * Re-activates previously unsold players when an unsold / accelerated re-entry round begins.
    */
+  onPlayersReentry(
+    players: AuctionPlayer[],
+    runtimeMap: Record<string, FranchiseRuntimeState>
+  ): void {
+    for (const p of players) {
+      this.unavailablePlayerIds.delete(p.id);
+      this.poolIntelligence.markAvailableForReentry(p.id);
+    }
+    for (const [tid, state] of Object.entries(runtimeMap)) {
+      const snap = MegaAuctionSquadPlanner.analyzeSquad(state, this.evaluator);
+      this.snapshotCache.set(tid, snap);
+    }
+  }
+
   evaluateLiveStep(
     runtimeMap: Record<string, FranchiseRuntimeState>,
     userTeamId: string,
@@ -581,6 +690,31 @@ export class MegaAuctionAIController {
       currentPhase === "GOING_TWICE" ||
       currentPhase === "FINAL_CALL";
 
+    // Refresh snapshots & compute league-wide demand for this player's category
+    let leagueDemand = 0;
+    const snapshotsByTeam = new Map<string, MegaSquadPlanSnapshot>();
+    for (const [tid, state] of Object.entries(runtimeMap)) {
+      let snap = this.snapshotCache.get(tid);
+      if (!snap || snap.squadCount !== state.totalPlayers) {
+        snap = MegaAuctionSquadPlanner.analyzeSquad(state, this.evaluator);
+        this.snapshotCache.set(tid, snap);
+      }
+      snapshotsByTeam.set(tid, snap);
+      if (profile.isLegend) {
+        leagueDemand += snap.legendsRemaining;
+      } else {
+        const p = snap.missingCategoryPriorities[profile.primaryCategory] ?? 0;
+        if (p >= 50) leagueDemand += 1;
+      }
+    }
+
+    const currentSetNo = player.setNo ?? 0;
+    const remainingAfterSetAll = this.poolIntelligence.getRemainingAfterSet(currentSetNo, true);
+    const remainingAfterSetDom = this.poolIntelligence.getRemainingAfterSet(currentSetNo, false);
+
+    const opportunityAll = this.poolIntelligence.analyzeOpportunity(profile, true, leagueDemand);
+    const opportunityDom = this.poolIntelligence.analyzeOpportunity(profile, false, leagueDemand);
+
     const inflationFactor = this.adaptiveEngine.getMarketInflationFactor();
     const decisions: Record<string, FranchiseDecision> = {};
     const newlyWithdrawn: Array<{ teamId: string; reason: string }> = [];
@@ -596,30 +730,31 @@ export class MegaAuctionAIController {
       if (teamId === userTeamId) continue;
       if (excludedTeamIds?.has(teamId)) continue;
 
-      let snapshot = this.snapshotCache.get(teamId);
-      if (!snapshot || snapshot.squadCount !== state.totalPlayers) {
-        snapshot = MegaAuctionSquadPlanner.analyzeSquad(state, this.evaluator);
-        this.snapshotCache.set(teamId, snapshot);
-      }
-
+      const snapshot = snapshotsByTeam.get(teamId)!;
       const suitability = this.evaluator.evaluateForFranchise(
         teamId,
         player,
         statsMap?.[player.id]
       );
       const needScore = MegaAuctionSquadPlanner.computeNeedScoreForProfile(snapshot, profile);
+      const { tier } = this.targetManager.getTargetTierForPlayer(
+        teamId,
+        player.id,
+        snapshot
+      );
+
+      const opp = snapshot.overseasRemaining > 0 ? opportunityAll : opportunityDom;
+      const remAfter = snapshot.overseasRemaining > 0 ? remainingAfterSetAll : remainingAfterSetDom;
+
       const ceiling = MegaAuctionBudgetManager.computeBidCeiling(
         state,
         snapshot,
         profile,
         suitability,
         needScore,
-        inflationFactor
-      );
-      const { tier } = this.targetManager.getTargetTierForPlayer(
-        teamId,
-        player.id,
-        snapshot
+        inflationFactor,
+        tier,
+        opp.scarcityScore
       );
 
       const decision = MegaAuctionBiddingStrategist.decideForFranchise({
@@ -629,7 +764,10 @@ export class MegaAuctionAIController {
         profile,
         suitabilityScore: suitability.suitabilityScore,
         estimatedFairValueCr: suitability.estimatedFairValueCr,
+        needScore,
         ceiling,
+        opportunity: opp,
+        remainingAfterSet: remAfter,
         targetTier: tier,
         nextBidCr,
         currentBidCr,
@@ -638,6 +776,55 @@ export class MegaAuctionAIController {
         alreadyWithdrawn: withdrawnTeams.has(teamId),
         allOwnedPlayerIds,
       });
+
+      // Handle live SWITCH_TARGET when a primary target exceeds max valuation
+      if (decision.strategicDecision === "SWITCH_TARGET") {
+        const book = this.targetManager.getBook(teamId);
+        if (book) {
+          const switches = MegaAuctionBackupManager.switchOverpricedTarget(
+            book,
+            player.id,
+            this.unavailablePlayerIds,
+            this.evaluator,
+            state,
+            snapshot,
+            `Overpriced at ₹${nextBidCr} Cr (cap ₹${ceiling.maxStrategicBidCr} Cr)`
+          );
+          if (switches > 0) this.performanceManager.recordBackupSwitches(switches);
+        }
+      }
+
+      if (!withdrawnTeams.has(teamId) && leaderTeamId !== teamId) {
+        const missingRoles = Object.entries(snapshot.missingCategoryPriorities)
+          .filter(([, v]) => v >= 50)
+          .map(([k]) => k);
+        this.decisionLogger.log({
+          timestamp: Date.now(),
+          auctionSessionId: this.sessionId,
+          franchiseId: teamId,
+          playerId: player.id,
+          playerName: player.name,
+          playerRole: profile.isLegend ? "LEGEND" : profile.primaryCategory,
+          setNo: currentSetNo,
+          currentSquadSize: snapshot.squadCount,
+          remainingSlots: snapshot.slotsToMax,
+          remainingPurseCr: state.purseRemainingCr,
+          departmentCounts: snapshot.departmentCounts,
+          missingRoles,
+          targetTier: tier,
+          playerValuationCr: suitability.estimatedFairValueCr,
+          maxBidCr: ceiling.maxStrategicBidCr,
+          decision: decision.strategicDecision,
+          reasons: decision.reasons,
+          actualBidCr: decision.action === "BID" ? nextBidCr : null,
+          nextAction:
+            decision.strategicDecision === "SWITCH_TARGET"
+              ? "Pursue backup target"
+              : decision.action === "BID"
+                ? `Hold bid at ₹${nextBidCr} Cr`
+                : "Monitor upcoming sets",
+        });
+      }
 
       decisions[teamId] = {
         teamId,
@@ -656,7 +843,7 @@ export class MegaAuctionAIController {
           expectedImprovement: Math.max(0, profile.ovr - 70),
           maxAffordableBidCr: ceiling.maxAffordableBidCr,
           maxStrategicBidCr: ceiling.maxStrategicBidCr,
-          alternativesCount: 3,
+          alternativesCount: opp.remainingInCategory,
           purchasePriority: decision.priority,
           reasonSummary: decision.reason,
         },
@@ -700,9 +887,6 @@ export class MegaAuctionAIController {
     return this.performanceManager.getMetrics(this.prepared);
   }
 
-  /**
-   * Confidential internal developer strategy report (never exposed to multiplayer opponents).
-   */
   getPrivateStrategyReport(
     teamId: string,
     runtimeMap: Record<string, FranchiseRuntimeState>

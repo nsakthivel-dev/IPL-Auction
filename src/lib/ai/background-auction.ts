@@ -173,7 +173,8 @@ export function runBackgroundAuction(input: BackgroundAuctionInput): BackgroundA
         player,
         leader,
         currentBid,
-        round
+        round,
+        auctionType
       );
       if (commit.ok) {
         runningPurchased = commit.purchasedPlayers;

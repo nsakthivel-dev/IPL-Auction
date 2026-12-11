@@ -10,6 +10,7 @@ import type {
 export const MAX_SQUAD_SIZE = 25;
 export const MAX_OVERSEAS_PLAYERS = 8;
 export const MIN_SQUAD_SIZE = 18;
+export const MIN_MEGA_SQUAD_SIZE = 19;
 export const MIN_BASE_PRICE_CR = 0.3; // ₹30 L
 export const MAX_MEGA_LEGENDS = 2;
 
@@ -124,19 +125,27 @@ export function validatePurchase(
     };
   }
 
-  // 5. Purse check
-  if (state.purseRemainingCr < amountCr || amountCr < 0) {
+  // 5. Purse & bid validity check
+  if (!Number.isFinite(amountCr) || amountCr <= 0) {
+    return { allowed: false, reason: "INVALID BID AMOUNT" };
+  }
+  const minReserve = roundCr(player.reservePriceCr ?? MIN_BASE_PRICE_CR);
+  if (roundCr(amountCr) < minReserve) {
+    return { allowed: false, reason: `BID BELOW RESERVE PRICE (${formatCr(minReserve)})` };
+  }
+  if (state.purseRemainingCr < amountCr) {
     return { allowed: false, reason: "INSUFFICIENT PURSE" };
   }
 
-  // 6. Minimum 18-player squad completion reserve check
+  // 6. Minimum squad completion reserve check (19 for Mega, 18 for Normal)
+  const requiredMinSquad = auctionType === "mega" ? MIN_MEGA_SQUAD_SIZE : MIN_SQUAD_SIZE;
   const slotsAfterPurchase = state.totalPlayers + 1;
-  const minRemainingNeeded = Math.max(0, MIN_SQUAD_SIZE - slotsAfterPurchase);
+  const minRemainingNeeded = Math.max(0, requiredMinSquad - slotsAfterPurchase);
   const minRequiredReserve = roundCr(minRemainingNeeded * MIN_BASE_PRICE_CR);
   if (roundCr(state.purseRemainingCr - amountCr) < minRequiredReserve) {
     return {
       allowed: false,
-      reason: `INSUFFICIENT PURSE (Must reserve ${formatCr(minRequiredReserve)} for min 18-player squad)`,
+      reason: `INSUFFICIENT PURSE (Must reserve ${formatCr(minRequiredReserve)} for min ${requiredMinSquad}-player squad)`,
     };
   }
 
