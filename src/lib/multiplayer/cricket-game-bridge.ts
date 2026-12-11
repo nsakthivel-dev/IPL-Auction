@@ -7,6 +7,8 @@ import type { PublicRoomSnapshot } from "./types";
 import { persistFinalResultsIfCompleted } from "./results-store";
 import { getRoomDatabase, type StoredRoomRecord } from "./room-db";
 
+const inFlightLaunchLocks = new Map<string, Promise<any>>();
+
 export function getCricketGameConfig() {
   const apiUrl = (
     process.env.CRICKET_GAME_API_URL ||
@@ -178,6 +180,22 @@ export async function getParticipantIntegrationState(
 }
 
 export async function launchCricketGameForRoom(params: {
+  roomId: string;
+  userId: string;
+  sessionToken: string;
+}) {
+  const lockKey = `mp:${params.roomId}:${params.userId}`;
+  const inFlight = inFlightLaunchLocks.get(lockKey);
+  if (inFlight) return inFlight;
+
+  const task = launchCricketGameForRoomImpl(params).finally(() => {
+    inFlightLaunchLocks.delete(lockKey);
+  });
+  inFlightLaunchLocks.set(lockKey, task);
+  return task;
+}
+
+async function launchCricketGameForRoomImpl(params: {
   roomId: string;
   userId: string;
   sessionToken: string;
