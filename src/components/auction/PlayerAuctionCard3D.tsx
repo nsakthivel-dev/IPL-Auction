@@ -113,7 +113,7 @@ export function PlayerAuctionCard3D({
 
   return (
     <div
-      className="card-3d-perspective mx-auto w-full max-w-[580px] select-none"
+      className="card-3d-perspective mx-auto w-full min-w-0 max-w-[520px] select-none"
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
@@ -132,15 +132,15 @@ export function PlayerAuctionCard3D({
           transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
           transition: "transform 180ms ease-out",
         }}
-        className="w-full cursor-pointer focus-visible:outline-none"
+        className="w-full min-w-0 cursor-pointer focus-visible:outline-none"
       >
         <div
-          className={`card-3d-inner relative grid w-full ${isFlipped ? "is-flipped" : ""}`}
+          className={`card-3d-inner relative grid w-full min-w-0 grid-cols-1 ${isFlipped ? "is-flipped" : ""}`}
         >
           {/* ================= FRONT SIDE — PLAYER PROFILE ================= */}
           <div
             aria-hidden={isFlipped}
-            className={`card-3d-face relative col-start-1 row-start-1 flex flex-col justify-between rounded-xl border p-3 sm:p-3.5 transition-opacity duration-200 ${cardSurfaceClass} ${
+            className={`card-3d-face relative col-start-1 row-start-1 flex w-full min-w-0 flex-col justify-between rounded-xl border p-2.5 sm:p-3 transition-opacity duration-200 ${cardSurfaceClass} ${
               isFlipped ? "pointer-events-none opacity-0" : "opacity-100"
             }`}
           >
@@ -230,9 +230,9 @@ export function PlayerAuctionCard3D({
             </div>
 
             {/* Middle Portrait + Identity (compact, balanced proportions) */}
-            <div className="relative z-10 my-2.5 flex flex-col items-center gap-3 sm:flex-row sm:items-center sm:gap-3.5">
+            <div className="relative z-10 my-2 flex min-w-0 flex-col items-center gap-2.5 sm:flex-row sm:items-center sm:gap-3">
               <div
-                className={`w-28 shrink-0 overflow-hidden rounded-lg border shadow-sm sm:w-32 md:w-34 ${
+                className={`w-24 shrink-0 overflow-hidden rounded-lg border shadow-sm sm:w-28 ${
                   isLegendSet
                     ? "border-slate-300 bg-gradient-to-b from-slate-100 to-slate-200 ring-1 ring-white/80"
                     : "border-white/15 bg-[#060912]"
@@ -439,7 +439,7 @@ export function PlayerAuctionCard3D({
           {/* ================= BACK SIDE — SCOUTING TRAITS ================= */}
           <div
             aria-hidden={!isFlipped}
-            className={`card-3d-face card-3d-back relative col-start-1 row-start-1 flex flex-col justify-between rounded-xl border p-3 sm:p-3.5 transition-opacity duration-200 ${cardSurfaceClass} ${
+            className={`card-3d-face card-3d-back relative col-start-1 row-start-1 flex w-full min-w-0 flex-col justify-between rounded-xl border p-2.5 sm:p-3 transition-opacity duration-200 ${cardSurfaceClass} ${
               isFlipped ? "opacity-100" : "pointer-events-none opacity-0"
             }`}
           >
@@ -498,10 +498,10 @@ export function PlayerAuctionCard3D({
             </div>
 
             {/* Three Distinct Trait Sections */}
-            <div className="relative z-10 my-2 flex flex-1 flex-col justify-center gap-2">
+            <div className="relative z-10 my-1.5 flex min-w-0 flex-1 flex-col justify-center gap-1.5">
               {/* PRIMARY TRAIT */}
               <div
-                className={`rounded-lg border px-2.5 py-2 ${
+                className={`min-w-0 rounded-lg border px-2.5 py-1.5 ${
                   isLegendSet
                     ? "border-slate-300 bg-white/85"
                     : "border-amber-400/35 bg-amber-500/10"
@@ -512,18 +512,18 @@ export function PlayerAuctionCard3D({
                     isLegendSet ? "text-slate-600" : "text-amber-300"
                   }`}
                 >
-                  <Star className="h-3 w-3" />
+                  <Star className="h-3 w-3 shrink-0" />
                   <span>Primary Trait</span>
                 </div>
                 <div
-                  className={`mt-0.5 text-xs font-extrabold sm:text-sm ${
+                  className={`mt-0.5 truncate text-xs font-extrabold sm:text-sm ${
                     isLegendSet ? "text-slate-900" : "text-white"
                   }`}
                 >
                   {intel?.primaryTrait || "Not available"}
                 </div>
                 <div
-                  className={`mt-0.5 text-[11px] leading-snug ${
+                  className={`mt-0.5 line-clamp-2 text-[10.5px] leading-snug ${
                     isLegendSet ? "text-slate-600" : "text-slate-300"
                   }`}
                 >
@@ -535,7 +535,7 @@ export function PlayerAuctionCard3D({
 
               {/* SECONDARY TRAIT */}
               <div
-                className={`rounded-lg border px-2.5 py-2 ${
+                className={`min-w-0 rounded-lg border px-2.5 py-1.5 ${
                   isLegendSet
                     ? "border-slate-300 bg-slate-100/80"
                     : "border-sky-400/35 bg-sky-500/10"
@@ -546,18 +546,18 @@ export function PlayerAuctionCard3D({
                     isLegendSet ? "text-slate-600" : "text-sky-300"
                   }`}
                 >
-                  <Sparkles className="h-3 w-3" />
+                  <Sparkles className="h-3 w-3 shrink-0" />
                   <span>Secondary Trait</span>
                 </div>
                 <div
-                  className={`mt-0.5 text-xs font-extrabold sm:text-sm ${
+                  className={`mt-0.5 truncate text-xs font-extrabold sm:text-sm ${
                     isLegendSet ? "text-slate-900" : "text-white"
                   }`}
                 >
                   {intel?.secondaryTrait || "Not available"}
                 </div>
                 <div
-                  className={`mt-0.5 text-[11px] leading-snug ${
+                  className={`mt-0.5 line-clamp-2 text-[10.5px] leading-snug ${
                     isLegendSet ? "text-slate-600" : "text-slate-300"
                   }`}
                 >
@@ -569,7 +569,7 @@ export function PlayerAuctionCard3D({
 
               {/* WEAKNESS */}
               <div
-                className={`rounded-lg border px-2.5 py-2 ${
+                className={`min-w-0 rounded-lg border px-2.5 py-1.5 ${
                   isLegendSet
                     ? "border-slate-300/90 bg-slate-200/55"
                     : intel?.weakness &&
@@ -588,18 +588,18 @@ export function PlayerAuctionCard3D({
                         : "text-slate-400"
                   }`}
                 >
-                  <ShieldAlert className="h-3 w-3" />
+                  <ShieldAlert className="h-3 w-3 shrink-0" />
                   <span>Weakness</span>
                 </div>
                 <div
-                  className={`mt-0.5 text-xs font-extrabold sm:text-sm ${
+                  className={`mt-0.5 truncate text-xs font-extrabold sm:text-sm ${
                     isLegendSet ? "text-slate-900" : "text-white"
                   }`}
                 >
                   {intel?.weakness || "Not available"}
                 </div>
                 <div
-                  className={`mt-0.5 text-[11px] leading-snug ${
+                  className={`mt-0.5 line-clamp-2 text-[10.5px] leading-snug ${
                     isLegendSet ? "text-slate-600" : "text-slate-300"
                   }`}
                 >
@@ -612,11 +612,11 @@ export function PlayerAuctionCard3D({
 
             {/* Footer Evidence & Confidence */}
             <div
-              className={`relative z-10 flex items-center justify-between gap-2 border-t pt-1.5 text-[10px] ${headerDividerClass} ${
+              className={`relative z-10 flex min-w-0 items-center justify-between gap-2 border-t pt-1.5 text-[10px] ${headerDividerClass} ${
                 isLegendSet ? "text-slate-600" : "text-slate-400"
               }`}
             >
-              <span className="truncate">
+              <span className="min-w-0 flex-1 truncate">
                 {intel?.traitEvidence || `${player.role} • ${player.country}`}
               </span>
               <span

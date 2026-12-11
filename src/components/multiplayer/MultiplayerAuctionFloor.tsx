@@ -648,9 +648,9 @@ export function MultiplayerAuctionFloor({
               {/* B. INTERACTIVE 3D FLOATING PLAYER CARD + CAREER STATS */}
               <div
                 key={currentPlayer.id}
-                className="animate-lot-enter relative flex flex-col gap-3 overflow-y-auto p-3.5 xl:min-h-0 xl:flex-1 2xl:p-4"
+                className="animate-lot-enter relative flex min-w-0 flex-col gap-2.5 overflow-x-hidden overflow-y-auto p-2.5 sm:p-3 xl:min-h-0 xl:flex-1"
               >
-                <div className="relative">
+                <div className="relative min-w-0 w-full">
                   <PlayerAuctionCard3D
                     player={currentPlayer}
                     currentBidCr={lot.currentBidCr}
