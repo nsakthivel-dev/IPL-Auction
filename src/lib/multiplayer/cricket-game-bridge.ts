@@ -292,22 +292,27 @@ export async function launchCricketGameForRoom(params: {
     const purchasedPlayers = fr.purchased.map((p) => {
       const poolMeta = auctionPoolById.get(p.id);
       const intel = getPlayerIntelligence(p.id);
+      const rawAge = (p as any).age ?? poolMeta?.age ?? null;
       return {
         id: p.id,
         name: p.name,
         role: p.role || poolMeta?.role || "Batter",
+        secondaryRole: (p as any).secondaryRole ?? poolMeta?.secondaryRole ?? null,
         nationality: p.nationality || poolMeta?.country || "India",
         isOverseas: Boolean(p.isOverseas),
         priceCr: p.soldPriceCr,
         purchaseType: "PURCHASED" as const,
-        battingHand: poolMeta?.battingHand || null,
-        bowlingStyle: poolMeta?.bowlingStyle || null,
-        age: poolMeta?.age ?? null,
+        battingHand: (p as any).battingHand ?? poolMeta?.battingHand ?? null,
+        bowlingStyle: (p as any).bowlingStyle ?? poolMeta?.bowlingStyle ?? null,
+        bowlingArm: (p as any).bowlingArm ?? poolMeta?.bowlingArm ?? null,
+        age: typeof rawAge === "number" && Number.isFinite(rawAge) ? rawAge : null,
         photoPath: p.photoPath || poolMeta?.photoPath || null,
-        ovr: intel?.ovr ?? null,
-        primaryTrait: intel?.primaryTrait ?? null,
-        secondaryTrait: intel?.secondaryTrait ?? null,
-        weakness: intel?.weakness ?? null,
+        ovr: (p as any).ovr ?? poolMeta?.ovr ?? intel?.ovr ?? null,
+        primaryTrait: (p as any).primaryTrait ?? poolMeta?.primaryTrait ?? intel?.primaryTrait ?? null,
+        secondaryTrait: (p as any).secondaryTrait ?? poolMeta?.secondaryTrait ?? intel?.secondaryTrait ?? null,
+        weakness: (p as any).weakness ?? poolMeta?.weakness ?? intel?.weakness ?? null,
+        isLegend: Boolean((p as any).isLegend ?? poolMeta?.isLegend),
+        legendOrigin: (p as any).legendOrigin ?? poolMeta?.legendOrigin ?? null,
         originalSourceData: p as unknown as Record<string, unknown>,
       };
     });
@@ -548,22 +553,27 @@ export async function launchSoloCricketGameFromSnapshot(params: {
     const purchasedPlayers = (fr.purchased || []).map((p) => {
       const poolMeta = auctionPoolById.get(p.id);
       const intel = getPlayerIntelligence(p.id);
+      const rawAge = p.age ?? poolMeta?.age ?? null;
       return {
         id: p.id,
         name: p.name,
         role: p.role || poolMeta?.role || "Batter",
+        secondaryRole: p.secondaryRole ?? poolMeta?.secondaryRole ?? null,
         nationality: p.country || poolMeta?.country || "India",
         isOverseas: Boolean(p.isOverseas),
         priceCr: p.soldPriceCr,
         purchaseType: "PURCHASED" as const,
-        battingHand: poolMeta?.battingHand || null,
-        bowlingStyle: poolMeta?.bowlingStyle || null,
-        age: poolMeta?.age ?? null,
+        battingHand: p.battingHand ?? poolMeta?.battingHand ?? null,
+        bowlingStyle: p.bowlingStyle ?? poolMeta?.bowlingStyle ?? null,
+        bowlingArm: p.bowlingArm ?? poolMeta?.bowlingArm ?? null,
+        age: typeof rawAge === "number" && Number.isFinite(rawAge) ? rawAge : null,
         photoPath: p.photoPath || poolMeta?.photoPath || null,
-        ovr: intel?.ovr ?? null,
-        primaryTrait: intel?.primaryTrait ?? null,
-        secondaryTrait: intel?.secondaryTrait ?? null,
-        weakness: intel?.weakness ?? null,
+        ovr: p.ovr ?? poolMeta?.ovr ?? intel?.ovr ?? null,
+        primaryTrait: p.primaryTrait ?? poolMeta?.primaryTrait ?? intel?.primaryTrait ?? null,
+        secondaryTrait: p.secondaryTrait ?? poolMeta?.secondaryTrait ?? intel?.secondaryTrait ?? null,
+        weakness: p.weakness ?? poolMeta?.weakness ?? intel?.weakness ?? null,
+        isLegend: Boolean(p.isLegend ?? poolMeta?.isLegend),
+        legendOrigin: p.legendOrigin ?? poolMeta?.legendOrigin ?? null,
         originalSourceData: p as unknown as Record<string, unknown>,
       };
     });

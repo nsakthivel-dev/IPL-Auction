@@ -43,7 +43,6 @@ export async function POST(req: NextRequest) {
         role: p.role as any,
         country: p.nationality,
         isOverseas: p.isOverseas,
-        age: 26,
         reservePriceCr: p.soldPriceCr,
         setNo: 1,
         setCode: p.setCode,
