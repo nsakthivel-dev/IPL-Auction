@@ -198,6 +198,8 @@ const PRIMARY_EXPLANATIONS: Record<string, string> = {
   "Strike Rotation Specialist": "Keeps the scoreboard moving with low dot-ball percentage.",
   "Strong Against Spin": "Reads turn off the pitch early and scores fluently against spinners.",
   "Explosive Power Hitter": "Generates immense bat speed to clear boundaries consistently.",
+  "Pull Shot Dominator": "Punishes short-pitched pace bowling with authoritative pull and hook shots.",
+  "Powerplay Enforcer": "Dominates Powerplay attacks with powerful straight and leg-side hitting, then accelerates once set.",
 };
 
 const SECONDARY_EXPLANATIONS: Record<string, string> = {
@@ -237,6 +239,9 @@ const SECONDARY_EXPLANATIONS: Record<string, string> = {
   "Middle-Over Enforcer": "Controls tempo and builds pressure through the middle phase.",
   "Powerplay Aggressor": "Scores rapidly inside Powerplay fielding restrictions.",
   "Explosive Power Hitter": "Clears boundaries effortlessly in high-tempo phases.",
+  "Pressure Performer": "Counter-attacks decisively when the bowling side builds dot-ball or wicket pressure.",
+  "Spin-Sweeper": "Uses authoritative sweep shots to disrupt spin bowlers and find leg-side boundaries.",
+  "Middle-Over Controller": "Controls middle overs with calm defence, strike rotation, and calculated boundary selection.",
 };
 
 export function getTraitExplanation(
