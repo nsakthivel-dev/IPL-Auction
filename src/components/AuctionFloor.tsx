@@ -133,15 +133,22 @@ export function AuctionFloor({
   const [isPaused, setIsPaused] = useState<boolean>(() =>
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.isPaused : false
   );
-  const [countdownMs, setCountdownMs] = useState<number>(() =>
-    hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.countdownMs : 0
-  );
+  const [countdownMs, setCountdownMs] = useState<number>(() => {
+    if (!hasMatchingSnapshot || !initialLotSnapshot) return 0;
+    if (initialLotSnapshot.isPaused) return initialLotSnapshot.countdownMs;
+    if (typeof initialLotSnapshot.deadlineAt === "number") {
+      return Math.max(300, initialLotSnapshot.deadlineAt - Date.now());
+    }
+    return Math.max(300, initialLotSnapshot.countdownMs);
+  });
   const [phaseDurationMs, setPhaseDurationMs] = useState<number>(() =>
     hasMatchingSnapshot && initialLotSnapshot ? initialLotSnapshot.phaseDurationMs : 0
   );
   const [aiNextCheckMs, setAiNextCheckMs] = useState<number>(0);
   const [currentLotBids, setCurrentLotBids] = useState<SoldPlayerBidEntry[]>([]);
   const [soldBidHistories, setSoldBidHistories] = useState<Record<string, SoldPlayerBidEntry[]>>({});
+  const [floorError, setFloorError] = useState<string | null>(null);
+  const isProcessingActionRef = useRef<boolean>(false);
 
   const resolvedLotIdRef = useRef<string | null>(
     hasMatchingSnapshot && initialLotSnapshot?.lot.resolved && currentPlayer
@@ -208,6 +215,7 @@ export function AuctionFloor({
       lot,
       countdownMs,
       phaseDurationMs,
+      deadlineAt: isPaused ? undefined : Date.now() + countdownMs,
       feed: feed.slice(0, 50),
       isPaused,
     });
@@ -342,31 +350,40 @@ export function AuctionFloor({
     (advanceOnNoBid: boolean): boolean => {
       if (!auctionStarted || isPaused || !lot.player || lot.resolved) return false;
 
-      const res =
-        auctionType === "mega"
-          ? evaluateMegaAiFranchises(
-              runtimeMap,
-              userTeamId,
-              lot.player,
-              remainingPool,
-              lot.currentBidCr,
-              lot.leaderTeamId,
-              new Set(lot.withdrawnTeams),
-              statsMap,
-              lot.phase
-            )
-          : evaluateAllAiFranchises(
-              runtimeMap,
-              userTeamId,
-              lot.player,
-              remainingPool,
-              lot.currentBidCr,
-              lot.leaderTeamId,
-              new Set(lot.withdrawnTeams),
-              statsMap,
-              analysesCache,
-              lot.phase
-            );
+      let res: ReturnType<typeof evaluateAllAiFranchises>;
+      try {
+        res =
+          auctionType === "mega"
+            ? evaluateMegaAiFranchises(
+                runtimeMap,
+                userTeamId,
+                lot.player,
+                remainingPool,
+                lot.currentBidCr,
+                lot.leaderTeamId,
+                new Set(lot.withdrawnTeams),
+                statsMap,
+                lot.phase
+              )
+            : evaluateAllAiFranchises(
+                runtimeMap,
+                userTeamId,
+                lot.player,
+                remainingPool,
+                lot.currentBidCr,
+                lot.leaderTeamId,
+                new Set(lot.withdrawnTeams),
+                statsMap,
+                analysesCache,
+                lot.phase
+              );
+        setFloorError(null);
+      } catch (err: any) {
+        setFloorError(
+          `AI evaluation interrupted (${err?.message || "recoverable error"}). Safely advancing lot.`
+        );
+        res = { winningBid: null, newlyWithdrawn: [], waitingTeams: [], decisions: {} };
+      }
 
       const newReasons: Record<string, string> = {};
       if (res.newlyWithdrawn.length > 0) {
@@ -635,6 +652,7 @@ export function AuctionFloor({
 
   const handleSkipPlayer = () => {
     if (
+      isProcessingActionRef.current ||
       !auctionStarted ||
       isPaused ||
       !currentPlayer ||
@@ -645,51 +663,59 @@ export function AuctionFloor({
       return;
     }
 
-    const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
-    const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
-    const withdrawnWithUser = new Set<string>([...lot.withdrawnTeams, userTeamId]);
+    isProcessingActionRef.current = true;
+    try {
+      const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
+      const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
+      const withdrawnWithUser = new Set<string>([...lot.withdrawnTeams, userTeamId]);
 
-    const bgResult = runBackgroundAuction({
-      operationId: crypto.randomUUID(),
-      franchises: baseFranchises,
-      retainedPlayers: baseRetained,
-      initialPurchased: purchasedPlayers,
-      playersToProcess: [currentPlayer],
-      remainingQueueAfterScope: remainingPool,
-      excludedTeamIds: new Set([userTeamId]),
-      statsMap: statsMap,
-      round,
-      auctionType,
-      initialLot: {
-        playerId: currentPlayer.id,
-        currentBidCr: lot.currentBidCr,
-        leaderTeamId: lot.leaderTeamId,
-        withdrawnTeams: withdrawnWithUser,
-        initialBids: [...currentLotBids],
-      },
-    });
+      const bgResult = runBackgroundAuction({
+        operationId: crypto.randomUUID(),
+        franchises: baseFranchises,
+        retainedPlayers: baseRetained,
+        initialPurchased: purchasedPlayers,
+        playersToProcess: [currentPlayer],
+        remainingQueueAfterScope: remainingPool,
+        excludedTeamIds: new Set([userTeamId]),
+        statsMap: statsMap,
+        round,
+        auctionType,
+        initialLot: {
+          playerId: currentPlayer.id,
+          currentBidCr: lot.currentBidCr,
+          leaderTeamId: lot.leaderTeamId,
+          withdrawnTeams: withdrawnWithUser,
+          initialBids: [...currentLotBids],
+        },
+      });
 
-    const sold = bgResult.soldResults[0];
-    const nextBids = sold ? sold.lotBids : [...currentLotBids];
-    const teamBids = { ...lot.teamBids };
-    for (const b of nextBids) {
-      teamBids[b.teamId] = Math.max(teamBids[b.teamId] ?? 0, b.amountCr);
+      const sold = bgResult.soldResults[0];
+      const nextBids = sold ? sold.lotBids : [...currentLotBids];
+      const teamBids = { ...lot.teamBids };
+      for (const b of nextBids) {
+        teamBids[b.teamId] = Math.max(teamBids[b.teamId] ?? 0, b.amountCr);
+      }
+
+      const resolvedLot: LotMachineState = {
+        ...lot,
+        currentBidCr: sold ? sold.priceCr : null,
+        leaderTeamId: sold ? sold.teamId : null,
+        teamBids,
+        bidCount: nextBids.length,
+        withdrawnTeams: Array.from(withdrawnWithUser),
+        withdrawnReasons: { ...lot.withdrawnReasons, [userTeamId]: "Skipped" },
+      };
+      setFloorError(null);
+      finalizeLot(resolvedLot, nextBids);
+    } catch (err: any) {
+      setFloorError(`Skip Player failed safely: ${err?.message || "Unexpected error"}`);
+    } finally {
+      isProcessingActionRef.current = false;
     }
-
-    const resolvedLot: LotMachineState = {
-      ...lot,
-      currentBidCr: sold ? sold.priceCr : null,
-      leaderTeamId: sold ? sold.teamId : null,
-      teamBids,
-      bidCount: nextBids.length,
-      withdrawnTeams: Array.from(withdrawnWithUser),
-      withdrawnReasons: { ...lot.withdrawnReasons, [userTeamId]: "Skipped" },
-    };
-    finalizeLot(resolvedLot, nextBids);
   };
 
   const handleSkipSet = () => {
-    if (!currentPlayer || !auctionStarted || isPaused) return;
+    if (isProcessingActionRef.current || !currentPlayer || !auctionStarted || isPaused) return;
     let count = 0;
     for (let i = currentIndex; i < auctionQueue.length; i++) {
       if (auctionQueue[i].setNo !== currentPlayer.setNo) break;
@@ -697,40 +723,48 @@ export function AuctionFloor({
     }
     if (count === 0) return;
 
-    const slice = auctionQueue.slice(currentIndex, currentIndex + count);
-    const remainingAfterSet = auctionQueue.slice(currentIndex + count);
-    const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
-    const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
+    isProcessingActionRef.current = true;
+    try {
+      const slice = auctionQueue.slice(currentIndex, currentIndex + count);
+      const remainingAfterSet = auctionQueue.slice(currentIndex + count);
+      const baseFranchises = Object.values(runtimeMap).map((s) => s.franchise);
+      const baseRetained = Object.values(runtimeMap).flatMap((s) => s.retained);
 
-    const bgResult = runBackgroundAuction({
-      operationId: crypto.randomUUID(),
-      franchises: baseFranchises,
-      retainedPlayers: baseRetained,
-      initialPurchased: purchasedPlayers,
-      playersToProcess: slice,
-      remainingQueueAfterScope: remainingAfterSet,
-      excludedTeamIds: new Set([userTeamId]),
-      statsMap,
-      round,
-      auctionType,
-      initialLot:
-        !lot.resolved && lot.player
-          ? {
-              playerId: lot.player.id,
-              currentBidCr: lot.currentBidCr,
-              leaderTeamId: lot.leaderTeamId,
-              withdrawnTeams: new Set([...lot.withdrawnTeams, userTeamId]),
-              initialBids: [...currentLotBids],
-            }
-          : null,
-    });
+      const bgResult = runBackgroundAuction({
+        operationId: crypto.randomUUID(),
+        franchises: baseFranchises,
+        retainedPlayers: baseRetained,
+        initialPurchased: purchasedPlayers,
+        playersToProcess: slice,
+        remainingQueueAfterScope: remainingAfterSet,
+        excludedTeamIds: new Set([userTeamId]),
+        statsMap,
+        round,
+        auctionType,
+        initialLot:
+          !lot.resolved && lot.player
+            ? {
+                playerId: lot.player.id,
+                currentBidCr: lot.currentBidCr,
+                leaderTeamId: lot.leaderTeamId,
+                withdrawnTeams: new Set([...lot.withdrawnTeams, userTeamId]),
+                initialBids: [...currentLotBids],
+              }
+            : null,
+      });
 
-    const soldBatch = bgResult.soldResults.map((s) => ({
-      player: s.player,
-      teamId: s.teamId,
-      priceCr: s.priceCr,
-    }));
-    onBatchResolve(soldBatch, bgResult.unsoldResults);
+      const soldBatch = bgResult.soldResults.map((s) => ({
+        player: s.player,
+        teamId: s.teamId,
+        priceCr: s.priceCr,
+      }));
+      setFloorError(null);
+      onBatchResolve(soldBatch, bgResult.unsoldResults);
+    } catch (err: any) {
+      setFloorError(`Skip Set failed safely: ${err?.message || "Unexpected error"}`);
+    } finally {
+      isProcessingActionRef.current = false;
+    }
   };
 
   const remainingSetPlayers: RemainingSetPlayer[] = useMemo(() => {

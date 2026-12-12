@@ -10,7 +10,9 @@ import {
   activateNewSoloSession,
   createNewSoloSessionId,
   loadSoloSessionById,
+  persistSoloSessionToServer,
   saveSoloSession,
+  type SoloAuctionSession,
   type SoloLotSnapshot,
 } from "@/lib/solo-session";
 import {
@@ -39,6 +41,12 @@ interface Props {
   initialSessionId?: string | null;
   initialMode?: string | null;
   auctionType?: "normal" | "mega";
+  initialPersistedSession?: SoloAuctionSession | null;
+}
+
+function buildAuctionUrl(teamId: string, sessionId: string, auctionType: "normal" | "mega"): string {
+  const base = `/auction?team=${encodeURIComponent(teamId)}&session=${encodeURIComponent(sessionId)}`;
+  return auctionType === "mega" ? `${base}&auctionType=mega` : base;
 }
 
 export function AuctionApp({
@@ -47,6 +55,7 @@ export function AuctionApp({
   initialSessionId = null,
   initialMode = null,
   auctionType = "normal",
+  initialPersistedSession = null,
 }: Props) {
   const router = useRouter();
   const [dataset, setDataset] = useState<IplDataset>(initialData);
@@ -72,6 +81,9 @@ export function AuctionApp({
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectablePlayer | null>(null);
   const [txAuditLog, setTxAuditLog] = useState<TransactionAuditEntry[]>([]);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [recoveryError, setRecoveryError] = useState<string | null>(null);
+  const sessionVersionRef = React.useRef<number | undefined>(initialPersistedSession?.version);
+  const persistInFlightRef = React.useRef<boolean>(false);
 
   // Initialize a fresh session for mode=new, or restore an explicit sessionId on refresh/resume
   useEffect(() => {
@@ -103,10 +115,25 @@ export function AuctionApp({
     setSelectedTeamId(resolved);
 
     const isExplicitNew = initialMode === "new" || !initialSessionId;
-    const existingSession =
+    const localSession =
       !isExplicitNew && initialSessionId
         ? loadSoloSessionById(initialSessionId)
         : null;
+    const existingSession =
+      initialPersistedSession && initialPersistedSession.sessionId === initialSessionId
+        ? initialPersistedSession
+        : localSession &&
+            (localSession.auctionType === "mega" ? "mega" : "normal") === auctionType
+          ? localSession
+          : null;
+
+    if (!isExplicitNew && initialMode === "resume" && !existingSession) {
+      setRecoveryError(
+        `Could not restore auction session "${initialSessionId}". It may have expired or belongs to a different auction mode.`
+      );
+      setHydrated(true);
+      return;
+    }
 
     if (existingSession && existingSession.teamId === resolved) {
       const playerById = new Map(
@@ -117,10 +144,12 @@ export function AuctionApp({
         .filter((p): p is AuctionPlayer => Boolean(p));
 
       if (restoredQueue.length > 0) {
+        sessionVersionRef.current = existingSession.version;
         setSessionId(existingSession.sessionId);
         setSessionCreatedAt(existingSession.createdAt);
         setAuctionQueue(restoredQueue);
         setAuctionStarted(Boolean(existingSession.auctionStarted));
+        setAuctionEnded(Boolean(existingSession.auctionEnded));
         setRound(existingSession.round === "accelerated" ? "accelerated" : "initial");
         setCurrentIndex(
           Math.min(Math.max(0, existingSession.currentIndex || 0), restoredQueue.length)
@@ -137,7 +166,8 @@ export function AuctionApp({
             pl,
             item.teamId,
             item.priceCr,
-            item.round || "initial"
+            item.round || "initial",
+            auctionType
           );
           if (res.ok) {
             runningPurchased = res.purchasedPlayers;
@@ -152,13 +182,11 @@ export function AuctionApp({
         setUnsoldPool(restoredUnsold);
         setLotSnapshot(existingSession.lotSnapshot);
 
-        if (initialMode === "resume" && typeof window !== "undefined") {
+        if (typeof window !== "undefined") {
           window.history.replaceState(
             null,
             "",
-            `/auction?team=${encodeURIComponent(resolved)}&session=${encodeURIComponent(
-              existingSession.sessionId
-            )}`
+            buildAuctionUrl(resolved, existingSession.sessionId, auctionType)
           );
         }
         setHydrated(true);
@@ -172,7 +200,8 @@ export function AuctionApp({
         ? initialSessionId
         : createNewSoloSessionId();
     const freshQueue = buildSetOrderedQueue(dataset.finalAuctionList);
-    activateNewSoloSession(freshSessionId);
+    activateNewSoloSession(freshSessionId, auctionType);
+    sessionVersionRef.current = undefined;
     setSessionId(freshSessionId);
     setSessionCreatedAt(Date.now());
     setAuctionStarted(false);
@@ -190,9 +219,7 @@ export function AuctionApp({
       window.history.replaceState(
         null,
         "",
-        `/auction?team=${encodeURIComponent(resolved)}&session=${encodeURIComponent(
-          freshSessionId
-        )}`
+        buildAuctionUrl(resolved, freshSessionId, auctionType)
       );
     }
 
@@ -201,6 +228,8 @@ export function AuctionApp({
     initialTeamId,
     initialSessionId,
     initialMode,
+    auctionType,
+    initialPersistedSession,
     dataset.franchises,
     dataset.retainedPlayers,
     dataset.finalAuctionList,
@@ -209,11 +238,13 @@ export function AuctionApp({
 
   // Persist authoritative session-scoped auction state on every state change
   useEffect(() => {
-    if (!hydrated || !selectedTeamId || !sessionId) return;
-    saveSoloSession({
+    if (!hydrated || !selectedTeamId || !sessionId || recoveryError) return;
+    const payload: SoloAuctionSession = {
       sessionId,
       auctionType,
       teamId: selectedTeamId,
+      version: sessionVersionRef.current,
+      auctionEnded,
       createdAt: sessionCreatedAt,
       updatedAt: Date.now(),
       auctionStarted,
@@ -228,10 +259,26 @@ export function AuctionApp({
       })),
       unsoldIds: unsoldPool.map((p) => p.id),
       lotSnapshot,
-    });
+    };
+    saveSoloSession(payload);
+    if (!persistInFlightRef.current) {
+      persistInFlightRef.current = true;
+      void persistSoloSessionToServer(payload, sessionVersionRef.current)
+        .then((res) => {
+          if (res.ok && typeof res.version === "number") {
+            sessionVersionRef.current = res.version;
+          }
+        })
+        .finally(() => {
+          persistInFlightRef.current = false;
+        });
+    }
   }, [
     hydrated,
+    recoveryError,
     sessionId,
+    auctionType,
+    auctionEnded,
     sessionCreatedAt,
     selectedTeamId,
     auctionStarted,
@@ -295,14 +342,17 @@ export function AuctionApp({
   const handlePlayerUnsold = useCallback((player: AuctionPlayer) => {
     setValidationError(null);
     if (auctionType === "mega" && player.isLegend) {
-      setAuctionQueue((prev) => {
-        const firstNormalIdx = prev.findIndex((p, idx) => idx > currentIndex && !p.isLegend);
-        const insertAt = firstNormalIdx >= 0 ? firstNormalIdx : prev.length;
-        const copy = [...prev];
-        copy.splice(insertAt, 0, { ...player, status: "eligible" });
-        return copy;
-      });
-      return;
+      const hasNormalRemaining = auctionQueue.some((p, idx) => idx > currentIndex && !p.isLegend);
+      if (hasNormalRemaining) {
+        setAuctionQueue((prev) => {
+          const firstNormalIdx = prev.findIndex((p, idx) => idx > currentIndex && !p.isLegend);
+          if (firstNormalIdx < 0) return prev;
+          const copy = [...prev];
+          copy.splice(firstNormalIdx, 0, { ...player, status: "eligible" });
+          return copy;
+        });
+        return;
+      }
     }
     setUnsoldPool((prev) =>
       prev.some((p) => p.id === player.id)
@@ -456,7 +506,8 @@ export function AuctionApp({
 
   const handleResetAuction = useCallback(() => {
     const nextSessionId = createNewSoloSessionId();
-    activateNewSoloSession(nextSessionId);
+    activateNewSoloSession(nextSessionId, auctionType);
+    sessionVersionRef.current = undefined;
     setSessionId(nextSessionId);
     setSessionCreatedAt(Date.now());
     setAuctionStarted(false);
@@ -473,12 +524,10 @@ export function AuctionApp({
       window.history.replaceState(
         null,
         "",
-        `/auction?team=${encodeURIComponent(selectedTeamId)}&session=${encodeURIComponent(
-          nextSessionId
-        )}`
+        buildAuctionUrl(selectedTeamId, nextSessionId, auctionType)
       );
     }
-  }, [dataset.finalAuctionList, selectedTeamId]);
+  }, [dataset.finalAuctionList, selectedTeamId, auctionType]);
 
   const isAuctionCompleted =
     auctionEnded ||
@@ -586,6 +635,25 @@ export function AuctionApp({
     { id: "squad", label: "Squads", icon: Users },
     { id: "pool", label: "Sets", icon: Layers },
   ];
+
+  if (recoveryError) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#0b0c10] px-6 text-center text-[#f5f2eb]">
+        <div className="max-w-md border border-rose-500/40 bg-[#12141a] p-6">
+          <div className="font-mono text-xs font-bold uppercase tracking-widest text-rose-400">
+            Session Recovery Error
+          </div>
+          <p className="mt-3 text-sm text-neutral-300">{recoveryError}</p>
+          <Link
+            href="/mode"
+            className="mt-5 inline-flex items-center gap-2 bg-[#e8a838] px-5 py-2.5 text-xs font-extrabold uppercase tracking-wider text-[#0b0c10]"
+          >
+            Return to Auction Desk
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   if (!hydrated || !selectedTeamId || !activeUserState) {
     return (

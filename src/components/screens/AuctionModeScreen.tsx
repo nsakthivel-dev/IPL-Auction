@@ -17,7 +17,8 @@ export function AuctionModeScreen() {
   const router = useRouter();
   const [selectedMode, setSelectedMode] = useState<AuctionMode>("solo");
   const [auctionFormat, setAuctionFormat] = useState<AuctionFormat>("normal");
-  const [resumableSolo, setResumableSolo] = useState<SoloAuctionSession | null>(null);
+  const [resumableNormal, setResumableNormal] = useState<SoloAuctionSession | null>(null);
+  const [resumableMega, setResumableMega] = useState<SoloAuctionSession | null>(null);
 
   useEffect(() => {
     const soloImg = new Image();
@@ -25,7 +26,48 @@ export function AuctionModeScreen() {
     const mpImg = new Image();
     mpImg.src = MULTIPLAYER_MODE_BACKGROUND;
 
-    setResumableSolo(getLatestResumableSoloSession());
+    setResumableNormal(getLatestResumableSoloSession("normal"));
+    setResumableMega(getLatestResumableSoloSession("mega"));
+
+    // Authoritative backend session list (keeps Normal and Mega completely separate)
+    fetch("/api/solo/sessions", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data?.ok || !Array.isArray(data.sessions)) return;
+        const latestMega = data.sessions.find((s: any) => s.auctionMode === "mega");
+        const latestNormal = data.sessions.find((s: any) => s.auctionMode === "normal");
+        if (latestMega) {
+          setResumableMega({
+            sessionId: latestMega.sessionId,
+            auctionType: "mega",
+            teamId: latestMega.teamId,
+            createdAt: latestMega.updatedAt,
+            updatedAt: latestMega.updatedAt,
+            auctionStarted: true,
+            round: "initial",
+            queueIds: new Array(latestMega.totalPlayers || 0).fill(""),
+            currentIndex: latestMega.currentIndex || 0,
+            purchased: [],
+            unsoldIds: [],
+          });
+        }
+        if (latestNormal) {
+          setResumableNormal({
+            sessionId: latestNormal.sessionId,
+            auctionType: "normal",
+            teamId: latestNormal.teamId,
+            createdAt: latestNormal.updatedAt,
+            updatedAt: latestNormal.updatedAt,
+            auctionStarted: true,
+            round: "initial",
+            queueIds: new Array(latestNormal.totalPlayers || 0).fill(""),
+            currentIndex: latestNormal.currentIndex || 0,
+            purchased: [],
+            unsoldIds: [],
+          });
+        }
+      })
+      .catch(() => {});
 
     try {
       const saved = window.sessionStorage.getItem(MODE_STORAGE_KEY);
@@ -202,20 +244,42 @@ export function AuctionModeScreen() {
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </span>
 
-              {resumableSolo && (
-                <Link
-                  href={`/auction?team=${encodeURIComponent(
-                    resumableSolo.teamId
-                  )}&session=${encodeURIComponent(resumableSolo.sessionId)}&mode=resume${
-                    resumableSolo.auctionType === "mega" ? "&auctionType=mega" : ""
-                  }`}
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-flex items-center gap-1.5 border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Resume {resumableSolo.teamId} (Lot {Math.min(resumableSolo.currentIndex + 1, resumableSolo.queueIds.length)})
-                </Link>
-              )}
+              {(() => {
+                const target = auctionFormat === "mega" ? resumableMega : resumableNormal;
+                const alt = auctionFormat === "mega" ? resumableNormal : resumableMega;
+                return (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {target && (
+                      <Link
+                        href={`/auction?team=${encodeURIComponent(
+                          target.teamId
+                        )}&session=${encodeURIComponent(target.sessionId)}&mode=resume${
+                          target.auctionType === "mega" ? "&auctionType=mega" : ""
+                        }`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 border border-emerald-400/50 bg-emerald-500/15 px-3.5 py-2.5 font-mono text-[11px] font-bold uppercase tracking-wider text-emerald-300 hover:bg-emerald-500/25"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Resume {target.auctionType === "mega" ? "Mega" : "Normal"} ({target.teamId} • Lot {Math.min(target.currentIndex + 1, Math.max(1, target.queueIds.length))})
+                      </Link>
+                    )}
+                    {alt && (
+                      <Link
+                        href={`/auction?team=${encodeURIComponent(
+                          alt.teamId
+                        )}&session=${encodeURIComponent(alt.sessionId)}&mode=resume${
+                          alt.auctionType === "mega" ? "&auctionType=mega" : ""
+                        }`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="inline-flex items-center gap-1.5 border border-white/20 bg-white/5 px-3 py-2.5 font-mono text-[10px] font-bold uppercase tracking-wider text-neutral-300 hover:bg-white/10"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        Resume {alt.auctionType === "mega" ? "Mega" : "Normal"} ({alt.teamId})
+                      </Link>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
 
